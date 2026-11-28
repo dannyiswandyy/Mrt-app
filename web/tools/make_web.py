@@ -55,7 +55,7 @@ sub(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">', f'<meta http
 
 # 2. Web app basics.
 sub('<title>MRT Spotter</title>', '<title>MRT Spotter</title>\n<meta name="description" content="Live map of Singapore\'s MRT and LRT trains, next trains, disruptions and crowds.">\n'
-    '<meta name="theme-color" content="#14181d">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" href="icons/icon.svg" type="image/svg+xml">\n'
+    '<meta name="theme-color" content="#14181d">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">\n'
     '<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">')
 
 # 3. The bridge stand-in runs first; the app's own script waits until the timetable is in.

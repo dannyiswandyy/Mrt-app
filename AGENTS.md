@@ -30,6 +30,7 @@ The user wants **public Android + public website + private Dev Android** to shar
 | Data relay for the website | `worker/` (Cloudflare Worker; the LTA key is a Cloudflare secret, not in this repo) |
 | Tests | `tests/timetable-check.js`, run by `timetable-check.yml` |
 | What's new (the changelog in the app's Settings, shown once after each update, and on the release page) | `tools/build_changelog.py`, run by `build-android.yml` and `deploy-web.yml`; better wording for changes from before it existed in `tools/changelog-overrides.json`. Each build saves its version on the commit it built, as a git note in `refs/notes/versions`: never delete that ref, or every version since is forgotten. Same script as `android/tools/build_changelog.py` in MRT Dev. Tested by `tests/changelog.test.mjs` |
+| App icon (app and website) | `web/icons/`: `android-foreground.png` is the app's launcher layer (art kept inside Android's 66 dp safe circle, black around it) and `android-legacy.png` the Android 7 icon, both copied into the app by `build-android.yml`; `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` and `apple-touch-icon.png` are the website's |
 | App signing key | `signing/mrt-tracker.jks` (made by the first build; keep it, or updates won't install over the old app) |
 
 ## Changing the app page
