@@ -1,0 +1,92 @@
+name: Public PC compilation
+run-name: Public PC compile ${{ inputs.parent_run }}-${{ inputs.parent_attempt }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        required: true
+        type: string
+      parent_run:
+        required: true
+        type: string
+      parent_attempt:
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-pc-compile
+  cancel-in-progress: false
+jobs:
+  authorize:
+    if: github.repository == 'dannyiswandyy/Mrt-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify trusted parent workflow and exact main source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.source_sha }}
+          PARENT: ${{ inputs.parent_run }}
+          ATTEMPT: ${{ inputs.parent_attempt }}
+        run: |
+          [[ "$PARENT" =~ ^[0-9]+$ && "$ATTEMPT" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PARENT" > parent.json
+          jq -e --arg sha "$SHA" --arg attempt "$ATTEMPT" --arg repo "$GITHUB_REPOSITORY" '.head_sha==$sha and (.run_attempt|tostring)==$attempt and .head_branch=="main" and .head_repository.full_name==$repo and .path==".github/workflows/build-android.yml" and (.event=="push" or .event=="workflow_dispatch") and .status=="in_progress"' parent.json
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')" = "$SHA"
+  compile:
+    needs: authorize
+    runs-on: [self-hosted, Windows, X64, mrt-public-pc]
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+          cache-disabled: true
+      - name: Verify dedicated Windows Android SDK
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_NAME -ne 'DANNYPC') { throw 'Expected DANNYPC' }
+          $candidates = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, (Join-Path $env:RUNNER_TOOL_CACHE 'MRT-AndroidSDK'), (Join-Path $env:LOCALAPPDATA 'Android\Sdk'))
+          $sdk = $candidates | Where-Object { $_ -and (Test-Path (Join-Path $_ 'platforms\android-34\android.jar')) -and (Test-Path (Join-Path $_ 'build-tools\34.0.0')) } | Select-Object -First 1
+          if (!$sdk) { throw 'Android SDK API 34 missing; hosted fallback will compile' }
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]]@("ANDROID_HOME=$sdk", "ANDROID_SDK_ROOT=$sdk", "PYTHONUTF8=1"), $utf8)
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-pc-input-${{ inputs.parent_attempt }}
+          run-id: ${{ inputs.parent_run }}
+          github-token: ${{ github.token }}
+          path: pc-input
+      - name: Compile public APK
+        env:
+          EXPECTED_SHA: ${{ inputs.source_sha }}
+          PARENT_RUN: ${{ inputs.parent_run }}
+          PARENT_ATTEMPT: ${{ inputs.parent_attempt }}
+          ORG_GRADLE_PROJECT_aiKey: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python tools/public_hybrid.py compile
+          if ($LASTEXITCODE -ne 0) { throw 'PC compilation failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-pc-apk
+          path: pc-result/mrt-tracker.apk
+          compression-level: 0
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error

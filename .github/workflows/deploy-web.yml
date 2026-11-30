@@ -39,69 +39,17 @@ defaults:
 
 jobs:
   prepare:
-    needs: safety
-    runs-on: [self-hosted, Windows, X64]
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
     steps:
-      - name: Select verified Git for Windows Bash (not WSL)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-PortableGit'
-          $installed = Join-Path $env:ProgramFiles 'Git'
-          if (Test-Path (Join-Path $installed 'bin\bash.exe')) { $root = $installed }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) {
-            $release = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest'
-            $asset = $release.assets | Where-Object { $_.name -match '^PortableGit-.*-64-bit\.7z\.exe$' } | Select-Object -First 1
-            if (!$asset -or $asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw 'Official PortableGit checksum unavailable' }
-            $installer = Join-Path $env:RUNNER_TEMP $asset.name
-            Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $installer
-            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw 'Git download checksum mismatch' }
-            New-Item -ItemType Directory -Force -Path $root | Out-Null
-            $proc = Start-Process -FilePath $installer -ArgumentList @('-y', ('-o"' + $root + '"')) -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Portable Git extraction failed: $($proc.ExitCode)" }
-            Remove-Item $installer
-          }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) { throw 'Git Bash missing' }
-          @((Join-Path $root 'cmd'), (Join-Path $root 'usr\bin'), (Join-Path $root 'bin')) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          & (Join-Path $root 'bin\bash.exe') --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Bash resolves to Git for Windows
-        run: |
-          case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) echo "Using native Windows Git Bash" ;;
-            *) echo "::error::Expected Git for Windows Bash"; exit 1 ;;
-          esac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0    # What's new is made from the whole history
 
-      - name: Set up portable Python 3.12 (no MSI installer)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-Python-3.12.10'
-          $py = Join-Path $root 'tools\python.exe'
-          if (!(Test-Path $py)) {
-            $zip = Join-Path $env:RUNNER_TEMP 'python.3.12.10.zip'
-            Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg' -OutFile $zip
-            $expected = '0EB85C2DFCCCCF1B17352DE4C397F69194035B7D37149EACC16F1147D93DE3B8'
-            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Python 3.12.10 checksum mismatch' }
-            $stage = Join-Path $env:RUNNER_TEMP 'python-3.12.10-stage'
-            if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-            Expand-Archive -Path $zip -DestinationPath $stage -Force
-            if (Test-Path $root) { Remove-Item -Recurse -Force $root }
-            Move-Item -Path $stage -Destination $root
-            Remove-Item -Force $zip
-          }
-          if (!(Test-Path $py)) { throw 'Portable Python 3.12.10 missing after extraction' }
-          $py3 = Join-Path $root 'tools\python3.exe'
-          if (!(Test-Path $py3)) { Copy-Item -Path $py -Destination $py3 -Force }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]]@((Join-Path $root 'tools'), (Join-Path $root 'tools\Scripts')), $utf8NoBom)
-          & $py3 --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Prepare the site
         env:
           GH_TOKEN: ${{ github.token }}
@@ -224,7 +172,7 @@ jobs:
         with:
           path: _site
   deploy:
-    needs: prepare
+    needs: [prepare, safety]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -237,38 +185,9 @@ jobs:
   # the build/deploy stops here and the app, the website and the release stay on the last good version.
   safety:
     name: Safety check (page starts, no freeze)
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Select verified Git for Windows Bash (not WSL)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-PortableGit'
-          $installed = Join-Path $env:ProgramFiles 'Git'
-          if (Test-Path (Join-Path $installed 'bin\bash.exe')) { $root = $installed }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) {
-            $release = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest'
-            $asset = $release.assets | Where-Object { $_.name -match '^PortableGit-.*-64-bit\.7z\.exe$' } | Select-Object -First 1
-            if (!$asset -or $asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw 'Official PortableGit checksum unavailable' }
-            $installer = Join-Path $env:RUNNER_TEMP $asset.name
-            Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $installer
-            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw 'Git download checksum mismatch' }
-            New-Item -ItemType Directory -Force -Path $root | Out-Null
-            $proc = Start-Process -FilePath $installer -ArgumentList @('-y', ('-o"' + $root + '"')) -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Portable Git extraction failed: $($proc.ExitCode)" }
-            Remove-Item $installer
-          }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) { throw 'Git Bash missing' }
-          @((Join-Path $root 'cmd'), (Join-Path $root 'usr\bin'), (Join-Path $root 'bin')) | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          & (Join-Path $root 'bin\bash.exe') --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Bash resolves to Git for Windows
-        run: |
-          case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) echo "Using native Windows Git Bash" ;;
-            *) echo "::error::Expected Git for Windows Bash"; exit 1 ;;
-          esac
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -282,6 +201,11 @@ jobs:
           node tests/timetable-check.js
           node --test tests/future-lines.test.mjs
           node --test tests/dwell-sync.test.mjs
+      - name: Restore Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: public-playwright-${{ runner.os }}-${{ runner.arch }}-1.49.1
       - name: Page starts and doesn't freeze (headless Chrome)
         run: |
           npm install --no-save --no-package-lock --silent playwright@1.49.1

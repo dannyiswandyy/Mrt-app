@@ -46,7 +46,7 @@ The user wants **public Android + public website + private Dev Android** to shar
 3. Check `build-android.yml` is still valid YAML and under 480 KB. GitHub refuses workflow files of 500 KB or more.
 4. Run `node tests/syntax-check.mjs` and `node tests/page-starts.mjs` (needs Playwright). The page start check opens `web/index.html` in headless Chrome and fails if the page has a script error, doesn't start, or freezes.
 
-Both the app build and the website deploy run these as a **Safety check** job first, and only publish if it passes, so a broken page never replaces the release or the website. Don't remove that job or the `needs: safety` lines.
+Public APK preparation, syntax/timetable safety and browser safety run concurrently on hosted Ubuntu. Publication requires `needs: [build, safety, browser]`, exact source, certificate/version and artifact checks. Website preparation and safety run concurrently and deployment requires both. The optional public PC compilation child uses a dedicated public runner label and a verified trusted main parent, never pull requests; if offline, busy, timed out or invalid, use hosted compilation. Keep all website and pull-request checks on hosted runners. Never pass private source or credentials to a public workflow. Separate runner installations and OS accounts are recommended; public self-hosted runners must not execute untrusted workflow code.
 
 ## After you push
 

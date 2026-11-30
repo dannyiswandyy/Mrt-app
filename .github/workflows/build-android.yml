@@ -14,10 +14,20 @@ on:
     branches: [main]
     paths:
       - .github/workflows/build-android.yml
+      - .github/workflows/public-pc-compile.yml
       - tools/**
       - web/**
       - tests/**
   workflow_dispatch:
+    inputs:
+      cloud_only:
+        description: Force hosted compilation
+        type: boolean
+        default: false
+      full_rebuild:
+        description: Refresh processed map assets
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,41 +50,15 @@ jobs:
   build:
     # Never publish a public APK from a feature branch or pull request.
     if: github.ref == 'refs/heads/main'
-    needs: safety
-    runs-on: [self-hosted, Windows, X64]
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Select verified Git for Windows Bash (not WSL)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-PortableGit'
-          $installed = Join-Path $env:ProgramFiles 'Git'
-          if (Test-Path (Join-Path $installed 'bin\bash.exe')) { $root = $installed }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) {
-            $release = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest'
-            $asset = $release.assets | Where-Object { $_.name -match '^PortableGit-.*-64-bit\.7z\.exe$' } | Select-Object -First 1
-            if (!$asset -or $asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw 'Official PortableGit checksum unavailable' }
-            $installer = Join-Path $env:RUNNER_TEMP $asset.name
-            Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $installer
-            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw 'Git download checksum mismatch' }
-            New-Item -ItemType Directory -Force -Path $root | Out-Null
-            $proc = Start-Process -FilePath $installer -ArgumentList @('-y', ('-o"' + $root + '"')) -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Portable Git extraction failed: $($proc.ExitCode)" }
-            Remove-Item $installer
-          }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) { throw 'Git Bash missing' }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]]@((Join-Path $root 'cmd'), (Join-Path $root 'usr\bin'), (Join-Path $root 'bin')), $utf8NoBom)
-          & (Join-Path $root 'bin\bash.exe') --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Bash resolves to Git for Windows
-        run: |
-          case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) echo "Using native Windows Git Bash" ;;
-            *) echo "::error::Expected Git for Windows Bash"; exit 1 ;;
-          esac
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0    # What's new is made from the whole history
 
       - name: Write the app project
@@ -2506,32 +2490,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up portable Python 3.12 (no MSI installer)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-Python-3.12.10'
-          $py = Join-Path $root 'tools\python.exe'
-          if (!(Test-Path $py)) {
-            $zip = Join-Path $env:RUNNER_TEMP 'python.3.12.10.zip'
-            Invoke-WebRequest -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg' -OutFile $zip
-            $expected = '0EB85C2DFCCCCF1B17352DE4C397F69194035B7D37149EACC16F1147D93DE3B8'
-            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Python 3.12.10 checksum mismatch' }
-            $stage = Join-Path $env:RUNNER_TEMP 'python-3.12.10-stage'
-            if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-            Expand-Archive -Path $zip -DestinationPath $stage -Force
-            if (Test-Path $root) { Remove-Item -Recurse -Force $root }
-            Move-Item -Path $stage -Destination $root
-            Remove-Item -Force $zip
-          }
-          if (!(Test-Path $py)) { throw 'Portable Python 3.12.10 missing after extraction' }
-          $py3 = Join-Path $root 'tools\python3.exe'
-          if (!(Test-Path $py3)) { Copy-Item -Path $py -Destination $py3 -Force }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]]@((Join-Path $root 'tools'), (Join-Path $root 'tools\Scripts')), $utf8NoBom)
-          & $py3 --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -2540,70 +2501,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Set up Android SDK (API 34, cached)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+      - name: Check existing signing key and Android SDK
         run: |
-          $ErrorActionPreference = 'Stop'
-          $ProgressPreference = 'SilentlyContinue'
-          $sdk = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-AndroidSDK'
-          $sdkmgr = Join-Path $sdk 'cmdline-tools\latest\bin\sdkmanager.bat'
-          if (!(Test-Path $sdkmgr)) {
-            $zip = Join-Path $env:RUNNER_TEMP 'cmdline-tools-win.zip'
-            Invoke-WebRequest -UseBasicParsing 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip' -OutFile $zip
-            $expected = '3D2917302740F476999A091BC5558837C7A863C5'
-            if ((Get-FileHash $zip -Algorithm SHA1).Hash -ne $expected) { throw 'Android commandlinetools checksum mismatch' }
-            $stage = Join-Path $env:RUNNER_TEMP 'android-cmdline-stage'
-            if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
-            Expand-Archive -Path $zip -DestinationPath $stage -Force
-            $destParent = Join-Path $sdk 'cmdline-tools'
-            New-Item -ItemType Directory -Force -Path $destParent | Out-Null
-            $destLatest = Join-Path $destParent 'latest'
-            if (Test-Path $destLatest) { Remove-Item -Recurse -Force $destLatest }
-            Move-Item -Path (Join-Path $stage 'cmdline-tools') -Destination $destLatest
-            Remove-Item -Recurse -Force $stage
-            Remove-Item -Force $zip
-          }
-          if (!(Test-Path $sdkmgr)) { throw 'sdkmanager.bat missing after extraction' }
-          $androidHomeCfg = Join-Path $sdk '.android'
-          New-Item -ItemType Directory -Force -Path $androidHomeCfg | Out-Null
-          $env:ANDROID_USER_HOME = $androidHomeCfg
-          $env:ANDROID_HOME = $sdk
-          $env:ANDROID_SDK_ROOT = $sdk
-          $platJar = Join-Path $sdk 'platforms\android-34\android.jar'
-          $buildTools = Join-Path $sdk 'build-tools\34.0.0'
-          $platTools = Join-Path $sdk 'platform-tools'
-          if (!(Test-Path $platJar) -or !(Test-Path $buildTools) -or !(Test-Path $platTools)) {
-            # Accept the SDK licences by writing sdkmanager's licence files (piping 'y' into sdkmanager.bat doesn't reach it on Windows)
-            $lic = Join-Path $sdk 'licenses'
-            New-Item -ItemType Directory -Force -Path $lic | Out-Null
-            $utf8 = New-Object System.Text.UTF8Encoding($false)
-            [System.IO.File]::WriteAllText((Join-Path $lic 'android-sdk-license'), "`n24333f8a63b6825ea9c5514f83c2829b004d1fee`nd56f5187479451eabf01fb78af6dfcb131a6481e`n8933bad161af4178b1185d1a37fbf41ea5269c55", $utf8)
-            [System.IO.File]::WriteAllText((Join-Path $lic 'android-sdk-preview-license'), "`n84831b9409646a918e30573bab4c9c91346d8abd", $utf8)
-            $ErrorActionPreference = 'Continue'
-            1..50 | ForEach-Object { 'y' } | & $sdkmgr --sdk_root="$sdk" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-            $code = $LASTEXITCODE
-            $ErrorActionPreference = 'Stop'
-            if ($code -ne 0) { throw "sdkmanager install failed with exit code $code" }
-          }
-          if (!(Test-Path $platJar)) { throw 'Android platform 34 missing after install' }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]]@("ANDROID_HOME=$sdk", "ANDROID_SDK_ROOT=$sdk", "ANDROID_USER_HOME=$androidHomeCfg"), $utf8NoBom)
-          [System.IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]]@($platTools, (Join-Path $sdk 'cmdline-tools\latest\bin')), $utf8NoBom)
-          Write-Host "Android SDK ready at $sdk"
-
-      - name: Create a signing key on the first run
-        run: |
-          mkdir -p signing
-          if [ ! -f signing/mrt-tracker.jks ]; then
-            keytool -genkeypair -v -keystore signing/mrt-tracker.jks -alias mrttracker \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass mrttracker -keypass mrttracker -dname "CN=MRT Tracker"
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add signing/mrt-tracker.jks
-            git commit -m "Add app signing key [skip ci]"
-            git push
-          fi
+          test -s signing/mrt-tracker.jks
+          test -s "$ANDROID_HOME/platforms/android-34/android.jar"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
 
       # Downloads LTA's official train timetable and packs it into the app.
       # Never fails the build: without it, the app falls back to estimated times.
@@ -2614,20 +2516,31 @@ jobs:
 
       # The last good timetable is kept in this repository (data/lta-timetable.json), so a build
       # where LTA's download fails still packs LTA's timetable instead of falling back to estimates.
-      - name: Keep the timetable for next time
-        run: |
-          if [ -f data/lta-timetable.json ] && [ -n "$(git status --porcelain data/lta-timetable.json)" ]; then
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add data/lta-timetable.json
-            git commit -m "Save LTA train timetable [skip ci]"
-            git pull --rebase --autostash || true
-            git push || echo "::warning::The timetable couldn't be saved to the repository this time. This version of the app still has it."
-          fi
-
       # Building outlines and heights from OpenStreetMap near every station, for the 3D buildings on
       # the map. A copy is kept between builds, so OpenStreetMap is only asked again once a month.
       # Never fails the build: without it, the map just has no buildings.
+      - name: Identify map cache week
+        id: map-key
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore processed public map assets
+        id: packed-map
+        if: ${{ inputs.full_rebuild != true }}
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            mrt-tracker-app/app/src/main/assets/buildings.json
+            mrt-tracker-app/app/src/main/assets/tracks.json
+            mrt-tracker-app/app/src/main/assets/exits.json
+          key: public-map-v1-${{ runner.os }}-${{ steps.map-key.outputs.week }}-${{ hashFiles('tools/build_buildings.py', 'tools/build_tracks.py', 'tools/build_ura_rail.py', 'tools/build_onemap_rail.py', 'tools/build_exits.py', 'tools/lines.json', 'web/index.html', 'web/future-lines.js') }}
+      - name: Validate restored geometry
+        id: map-valid
+        run: |
+          if [ "${{ steps.packed-map.outputs.cache-hit }}" = true ] && python3 tools/public_hybrid.py map-check; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Restore saved buildings
         uses: actions/cache/restore@v4
         with:
@@ -2636,6 +2549,7 @@ jobs:
           restore-keys: osm-buildings-v1-
 
       - name: Fetch buildings from OpenStreetMap
+        if: steps.map-valid.outputs.ready != 'true'
         run: |
           # start from the full copy kept in the repository (data/osm-buildings.json, made by "Refresh 3D buildings"),
           # so a slow OpenStreetMap day can't leave the app with only some of the buildings
@@ -2643,6 +2557,7 @@ jobs:
           python3 mrt-tracker-app/tools/build_buildings.py mrt-tracker-app osm-cache
 
       - name: Fetch RTS Link and Sentosa Express tracks from OpenStreetMap
+        if: steps.map-valid.outputs.ready != 'true'
         run: |
           if [ -f mrt-tracker-app/tools/build_tracks.py ]; then
             python3 mrt-tracker-app/tools/build_tracks.py mrt-tracker-app osm-cache
@@ -2659,6 +2574,7 @@ jobs:
       # Replace simplified MRT/LRT pieces with the official URA Master Plan rail alignment.
       # The builder falls back per-piece when a safe URA match cannot be made.
       - name: Apply URA rail geometry
+        if: steps.map-valid.outputs.ready != 'true'
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
         run: |
@@ -2684,6 +2600,7 @@ jobs:
       # OneMap is Singapore's authoritative national map. Generate a fresh short-lived
       # access token from the repository's existing credentials, then refine the LRT loops.
       - name: Refine LRT geometry with OneMap
+        if: steps.map-valid.outputs.ready != 'true'
         env:
           ONEMAP_EMAIL: ${{ secrets.ONEMAP_EMAIL }}
           ONEMAP_PASSWORD: ${{ secrets.ONEMAP_PASSWORD }}
@@ -2702,6 +2619,7 @@ jobs:
       # Station exits from LTA's official exit list, with the places next to each exit (OpenStreetMap).
       # Never fails the build: without it, station pages just don't list exits.
       - name: Fetch station exits (LTA) and nearby places (OpenStreetMap)
+        if: steps.map-valid.outputs.ready != 'true'
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
         run: |
@@ -2715,6 +2633,24 @@ jobs:
         with:
           path: osm-cache
           key: osm-buildings-v1-${{ github.run_id }}
+
+      - name: Validate complete generated map assets
+        id: generated-map
+        run: |
+          if python3 tools/public_hybrid.py map-check; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Cache validated public geometry
+        if: ${{ inputs.full_rebuild != true && steps.packed-map.outputs.cache-hit != 'true' && steps.generated-map.outputs.ready == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            mrt-tracker-app/app/src/main/assets/buildings.json
+            mrt-tracker-app/app/src/main/assets/tracks.json
+            mrt-tracker-app/app/src/main/assets/exits.json
+          key: ${{ steps.packed-map.outputs.cache-primary-key }}
 
       # The app's page allows its own inline script and its own script files ('self' 'unsafe-inline': run-graph.js
       # and config.js are separate files). There are no script fingerprints to keep in step, so editing the page
@@ -2756,16 +2692,8 @@ jobs:
               print("Node isn't available; skipped checking the script for mistakes.")
           PY
 
-      - name: Build the app
-        env:
-          # Claude API key for the Ask tab (optional). Without it, the Ask tab gives built-in answers.
-          ORG_GRADLE_PROJECT_aiKey: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Prepare public version and changelog
         run: |
-          if [ -n "$ORG_GRADLE_PROJECT_aiKey" ]; then
-            echo "🤖 **Ask tab:** Claude answers (the ANTHROPIC_API_KEY secret is set)." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "🤖 **Ask tab:** built-in answers only. Add an ANTHROPIC_API_KEY secret to let Claude answer." >> "$GITHUB_STEP_SUMMARY"
-          fi
           # Version from the build time, so every new build installs over the last one,
           # whatever this workflow file is called.
           VC=$(( ( $(date +%s) - 1767225600 ) / 60 ))
@@ -2773,6 +2701,7 @@ jobs:
           APK=mrt-tracker.apk
           if [ "$CHANNEL" = "dev" ]; then VN="$VN-dev"; APK=mrt-tracker.apk; fi
           echo "VN=$VN" >> "$GITHUB_ENV"
+          echo "VC=$VC" >> "$GITHUB_ENV"
           echo "APK=$APK" >> "$GITHUB_ENV"
           # What's new (Settings, and once after each update) and the release notes: every version's changes, from
           # the repo's history (tools/build_changelog.py). Each build records its version on the commit it built
@@ -2783,111 +2712,153 @@ jobs:
             --paths web tools .github/workflows/build-android.yml --public --overrides tools/changelog-overrides.json \
             $BACKFILL --version "$VN" --out mrt-tracker-app/app/src/main/assets/changelog.js --notes changes.md \
             || echo "::warning::What's new couldn't be made; the app says the list comes with the next version"
-          # The app checks this repo's own "latest" release for updates (version.json next to the app),
-          # and downloads and installs a newer one itself. This repo is public, so no token is needed.
-          UPDATE_REPO="${{ github.repository }}"
-          if [ "$CHANNEL" = "dev" ]; then UPDATE_REPO=""; fi
-          KS_PATH="$(cygpath -m "$GITHUB_WORKSPACE/signing/mrt-tracker.jks" 2>/dev/null || echo "$GITHUB_WORKSPACE/signing/mrt-tracker.jks")"
-          gradle -p mrt-tracker-app assembleRelease --no-daemon --parallel --build-cache --configuration-cache -Pvc=$VC -Pvn=$VN -Pchannel="$CHANNEL" -PupdateRepo="$UPDATE_REPO" -Pks="$KS_PATH"
-          cp mrt-tracker-app/app/build/outputs/apk/release/app-release.apk "$APK"
-          printf '{"versionCode":%s,"versionName":"%s","buildComplete":true}\n' "$VC" "$VN" > version.json
+      - name: Check DANNYPC availability
+        id: route
+        if: ${{ inputs.cloud_only != true && inputs.full_rebuild != true }}
+        env:
+          RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+        run: python3 tools/public_hybrid.py select
 
+      - name: Pack generated public Android project
+        if: steps.route.outputs.ready == 'true'
+        run: python3 tools/public_hybrid.py pack
+      - name: Upload public compilation inputs
+        if: steps.route.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-pc-input-${{ github.run_attempt }}
+          path: pc-input.zip
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Try DANNYPC with bounded cloud fallback
+        id: pc
+        if: steps.route.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/public_hybrid.py handoff
+      - name: Verify PC artifact certificate and version
+        id: verified-pc
+        if: steps.pc.outputs.ready == 'true'
+        run: |
+          if python3 tools/public_hybrid.py verify pc-result/mrt-tracker.apk; then
+            cp pc-result/mrt-tracker.apk "$APK"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::PC result rejected; cloud compilation selected"
+          fi
+      - name: Build the app
+        if: steps.verified-pc.outputs.ready != 'true'
+        env:
+          ORG_GRADLE_PROJECT_aiKey: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          gradle -p mrt-tracker-app assembleRelease --daemon --parallel --build-cache --configuration-cache -Pvc="$VC" -Pvn="$VN" -Pchannel=beta -PupdateRepo="$GITHUB_REPOSITORY" -Pks="$GITHUB_WORKSPACE/signing/mrt-tracker.jks"
+          cp mrt-tracker-app/app/build/outputs/apk/release/app-release.apk "$APK"
+
+      - name: Verify and stage public release artifacts
+        run: |
+          python3 tools/public_hybrid.py verify "$APK"
+          printf '{"versionCode":%s,"versionName":"%s","buildComplete":true}\n' "$VC" "$VN" > version.json
+          mkdir -p release-metadata
+          { echo "Download mrt-tracker.apk on Android to install or update MRT Spotter."; echo; cat changes.md 2>/dev/null || true; } > release-metadata/notes.md
+          printf '%s\n' "$GITHUB_SHA" > release-metadata/source-commit
+          if [ -f data/lta-timetable.json ] && [ -n "$(git status --porcelain data/lta-timetable.json)" ]; then cp data/lta-timetable.json release-metadata/lta-timetable.json; fi
+          sha256sum "$APK" version.json release-metadata/notes.md release-metadata/source-commit > release-metadata/checksums.sha256
+          if [ -f release-metadata/lta-timetable.json ]; then sha256sum release-metadata/lta-timetable.json >> release-metadata/checksums.sha256; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.CHANNEL == 'dev' && 'mrt-dev-apk' || 'mrt-tracker-apk' }}
-          path: ${{ env.APK }}
+          name: mrt-tracker-apk
+          path: |
+            mrt-tracker.apk
+            version.json
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-release-metadata
+          path: release-metadata/
+          overwrite: true
+          retention-days: 14
+          if-no-files-found: error
 
+  publish:
+    name: Publish verified public APK
+    needs: [build, safety, browser]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: mrt-tracker-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-release-metadata
+          path: release-metadata
+      - name: Verify exact source and artifact
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(cat release-metadata/source-commit)" = "$GITHUB_SHA"
+          sha256sum --check --strict release-metadata/checksums.sha256
+          cp release-metadata/notes.md notes.md
+          python3 - <<'PY'
+          import json, os, re
+          v=json.load(open("version.json"))
+          assert v.get("buildComplete") is True and isinstance(v.get("versionCode"),int) and v["versionCode"]>0
+          assert re.fullmatch(r"\d{4}\.\d{2}\.\d{2}-\d{4}",v["versionName"])
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("VN="+v["versionName"]+"\nAPK=mrt-tracker.apk\n")
+          PY
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git diff --quiet "$GITHUB_SHA" origin/main -- web tools tests signing .github/workflows/build-android.yml .github/workflows/public-pc-compile.yml
       - name: Publish to Releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! command -v gh >/dev/null 2>&1; then
-            if [ -x "/c/Program Files/GitHub CLI/gh.exe" ]; then
-              export PATH="/c/Program Files/GitHub CLI:$PATH"
-            elif uname -s | grep -qiE 'mingw|msys|cygwin'; then
-              GH_BASE="${RUNNER_TOOL_CACHE:-$RUNNER_TEMP}"
-              GH_DIR_POSIX="$(cygpath -u "$GH_BASE" 2>/dev/null || echo "$GH_BASE")/mrt-gh-2.63.2"
-              if [ ! -x "$GH_DIR_POSIX/bin/gh.exe" ]; then
-                GH_BASE="$GH_BASE" python3 - <<'PY'
-          import io, os, urllib.request, zipfile
-          url = "https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_windows_amd64.zip"
-          out = os.path.join(os.environ.get("GH_BASE") or os.environ.get("RUNNER_TEMP", "."), "mrt-gh-2.63.2")
-          os.makedirs(out, exist_ok=True)
-          with zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(url, timeout=60).read())) as zf:
-              zf.extractall(out)
-          PY
-              fi
-              GH_BIN="$(find "$GH_DIR_POSIX" -name gh.exe | head -n 1)"
-              if [ -n "$GH_BIN" ]; then
-                GH_BIN_DIR="$(cygpath -u "$(dirname "$GH_BIN")" 2>/dev/null || dirname "$GH_BIN")"
-                export PATH="$GH_BIN_DIR:$PATH"
-              fi
-            fi
-          fi
-          gh --version
-          test -s "$APK"
-          test -s version.json
-          # MRT Tracker goes in the "latest" release; MRT Tracker in a separate "dev" pre-release.
-          if [ "$CHANNEL" = "dev" ]; then
-            gh release delete dev --yes --cleanup-tag || true
-            gh release create dev "$APK" --title "MRT Tracker $VN" --prerelease --latest=false \
-              --notes "MRT Tracker, the developer app for trying new features. Download mrt-tracker.apk on your Android phone and open it to install. It installs next to MRT Tracker and doesn't change it."
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest "$APK" version.json --clobber
+            gh release edit latest --title "MRT Spotter $VN" --notes-file notes.md --draft=false --latest
           else
-            { echo "Download mrt-tracker.apk on your Android phone and open it to install. Once installed, the app updates itself: it tells you when there's a new version and installs it in one tap."
-              echo; cat changes.md 2>/dev/null || true; } > notes.md
-            gh release delete latest --yes --cleanup-tag || true
-            git push -q origin :refs/tags/latest 2>/dev/null || true
-            gh release create latest "$APK" version.json --title "MRT Spotter $VN" --notes-file notes.md --latest
-            # GitHub may retain the release as a draft after upload; explicitly publish
-            # it so /releases/latest/download/... and in-app updates become reachable.
-            gh release edit latest --draft=false --latest
-            gh release view latest --json isDraft --jq '.isDraft' | tr -d '\r' | grep -qx false
-            gh release view latest --json assets --jq '.assets[].name' | tr -d '\r' | grep -qx "$APK"
-            # What's new: this commit shipped as $VN (and the past builds, the first time)
-            python3 tools/build_changelog.py --paths web --version "$VN" --record
-            git push -q origin refs/notes/versions || echo "::warning::couldn't save this version for What's new"
+            gh release create latest "$APK" version.json --title "MRT Spotter $VN" --notes-file notes.md --latest --target "$GITHUB_SHA"
+          fi
+          gh release view latest --json isDraft --jq '.isDraft' | grep -qx false
+          gh release view latest --json assets --jq '.assets[].name' | grep -qx "$APK"
+          git fetch -q origin "+refs/notes/versions:refs/notes/versions" || true
+          python3 tools/build_changelog.py --paths web --version "$VN" --record
+          git push -q origin refs/notes/versions || echo "::warning::couldn't save this version for What's new"
+      - name: Save last-good timetable without overwriting newer data
+        if: ${{ hashFiles('release-metadata/lta-timetable.json') != '' }}
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main || exit 0
+          git diff --quiet "$GITHUB_SHA" origin/main -- data/lta-timetable.json || exit 0
+          git checkout -B save-public-timetable origin/main
+          cp release-metadata/lta-timetable.json data/lta-timetable.json
+          if [ -n "$(git status --porcelain data/lta-timetable.json)" ]; then
+            git config user.name github-actions
+            git config user.email github-actions@users.noreply.github.com
+            git add data/lta-timetable.json
+            git commit -m "Save LTA train timetable [skip ci]"
+            git push origin HEAD:main || echo "::warning::Snapshot changed concurrently"
           fi
 
-  # Runs before anything is published. If the page has a script error, doesn't start or freezes,
-  # the build/deploy stops here and the app, the website and the release stay on the last good version.
   safety:
-    name: Safety check (page starts, no freeze)
-    runs-on: [self-hosted, Windows, X64]
+    name: Public safety (syntax and timetable)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Select verified Git for Windows Bash (not WSL)
-        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $root = Join-Path $env:RUNNER_TOOL_CACHE 'MRT-PortableGit'
-          $installed = Join-Path $env:ProgramFiles 'Git'
-          if (Test-Path (Join-Path $installed 'bin\bash.exe')) { $root = $installed }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) {
-            $release = Invoke-RestMethod 'https://api.github.com/repos/git-for-windows/git/releases/latest'
-            $asset = $release.assets | Where-Object { $_.name -match '^PortableGit-.*-64-bit\.7z\.exe$' } | Select-Object -First 1
-            if (!$asset -or $asset.digest -notmatch '^sha256:[a-fA-F0-9]{64}$') { throw 'Official PortableGit checksum unavailable' }
-            $installer = Join-Path $env:RUNNER_TEMP $asset.name
-            Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $installer
-            if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $asset.digest.Substring(7)) { throw 'Git download checksum mismatch' }
-            New-Item -ItemType Directory -Force -Path $root | Out-Null
-            $proc = Start-Process -FilePath $installer -ArgumentList @('-y', ('-o"' + $root + '"')) -Wait -PassThru
-            if ($proc.ExitCode -ne 0) { throw "Portable Git extraction failed: $($proc.ExitCode)" }
-            Remove-Item $installer
-          }
-          if (!(Test-Path (Join-Path $root 'bin\bash.exe'))) { throw 'Git Bash missing' }
-          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-          [System.IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]]@((Join-Path $root 'cmd'), (Join-Path $root 'usr\bin'), (Join-Path $root 'bin')), $utf8NoBom)
-          & (Join-Path $root 'bin\bash.exe') --version
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Bash resolves to Git for Windows
-        run: |
-          case "$(uname -s)" in
-            MINGW*|MSYS*|CYGWIN*) echo "Using native Windows Git Bash" ;;
-            *) echo "::error::Expected Git for Windows Bash"; exit 1 ;;
-          esac
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -2898,6 +2869,26 @@ jobs:
         run: |
           node tests/timetable-check.js
           node --test tests/future-lines.test.mjs
+      - name: Hybrid runner checks
+        run: python3 -m unittest discover -s tests -p 'public_hybrid_test.py'
+
+  browser:
+    name: Public browser safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Restore Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: public-playwright-${{ runner.os }}-${{ runner.arch }}-1.49.1
       - name: Page starts and doesn't freeze (headless Chrome)
         run: |
           npm install --no-save --no-package-lock --silent playwright@1.49.1
