@@ -16,6 +16,8 @@ on:
   # GitHub scheduled jobs may start late; keep the last good schedule if LTA is unavailable.
   schedule:
     - cron: '17 * * * *'
+    # December event windows: 15-minute checks, UTC.
+    - cron: '2,32,47 * 5,6,25,26 12 *'
 
 permissions:
   contents: read
@@ -89,6 +91,8 @@ jobs:
       - name: Train timetable (LTA GTFS)
         if: steps.tools.outcome == 'success'
         continue-on-error: true
+        env:
+          LTA_ACCOUNT_KEY: ${{ secrets.LTA_ACCOUNT_KEY }}
         run: |
           python3 mrt-tracker-app/tools/build_timetable.py mrt-tracker-app data/lta-timetable.json
           if [ -f mrt-tracker-app/app/src/main/assets/timetable.json ]; then cp mrt-tracker-app/app/src/main/assets/timetable.json _site/data/timetable.json; fi

@@ -144,9 +144,11 @@ def verify(apk):
     signer=next(p/"apksigner" for p in tools if (p/"apksigner").is_file())
     aapt=next(p/"aapt" for p in tools if (p/"aapt").is_file())
     sig=subprocess.check_output([str(signer),"verify","--print-certs",apk],text=True)
-    digests=re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]+)",sig)
+    digests=[x.replace(":","").lower() for x in re.findall(r"(?im)^\s*Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$",sig)]
     cert=subprocess.check_output(["keytool","-exportcert","-alias","mrttracker","-keystore",str(ROOT/"signing/mrt-tracker.jks"),"-storepass","mrttracker"])
-    if len(digests)!=1 or digests[0].lower()!=hashlib.sha256(cert).hexdigest(): raise RuntimeError("APK signer mismatch")
+    expected=hashlib.sha256(cert).hexdigest()
+    if len(digests)!=1 or digests[0]!=expected:
+        raise RuntimeError(f"APK signer mismatch: expected {expected}, observed {digests}; refusing release")
     info=subprocess.check_output([str(aapt),"dump","badging",apk],text=True).splitlines()[0]
     if ("name='sg.mrttracker.app'" not in info or f"versionCode='{os.environ['VC']}'" not in info or f"versionName='{os.environ['VN']}'" not in info):
         raise RuntimeError("Incorrect public package/version")

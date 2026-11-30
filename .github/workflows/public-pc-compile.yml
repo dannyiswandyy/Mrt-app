@@ -51,9 +51,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - name: Locate existing Windows Python 3.12
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = $null
+          $launcher = Get-Command py.exe -ErrorAction SilentlyContinue
+          if ($launcher) { $exe = & $launcher.Source -3.12 -c "import sys; print(sys.executable)" 2>$null; if ($LASTEXITCODE -ne 0) { $exe = $null } }
+          if (!$exe) {
+            $python = Get-Command python.exe -ErrorAction SilentlyContinue
+            if ($python) { $exe = & $python.Source -c "import sys; assert sys.version_info[:2] == (3,12); print(sys.executable)" 2>$null; if ($LASTEXITCODE -ne 0) { $exe = $null } }
+          }
+          if (!$exe -or !(Test-Path $exe)) { throw 'Python 3.12 is not installed for the runner service; cloud fallback will compile' }
+          [System.IO.File]::AppendAllLines($env:GITHUB_ENV, [string[]]@("MRT_PC_PYTHON=$exe"), (New-Object System.Text.UTF8Encoding($false)))
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
@@ -80,7 +89,7 @@ jobs:
           PARENT_ATTEMPT: ${{ inputs.parent_attempt }}
           ORG_GRADLE_PROJECT_aiKey: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          python tools/public_hybrid.py compile
+          & $env:MRT_PC_PYTHON tools/public_hybrid.py compile
           if ($LASTEXITCODE -ne 0) { throw 'PC compilation failed' }
       - uses: actions/upload-artifact@v4
         with:

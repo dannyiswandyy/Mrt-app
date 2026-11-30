@@ -2755,6 +2755,12 @@ jobs:
         run: |
           gradle -p mrt-tracker-app assembleRelease --daemon --parallel --build-cache --configuration-cache -Pvc="$VC" -Pvn="$VN" -Pchannel=beta -PupdateRepo="$GITHUB_REPOSITORY" -Pks="$GITHUB_WORKSPACE/signing/mrt-tracker.jks"
           cp mrt-tracker-app/app/build/outputs/apk/release/app-release.apk "$APK"
+          if ! python3 tools/public_hybrid.py verify "$APK"; then
+            echo "::warning::Cached build did not verify; retrying from a clean Gradle build with the existing signing key"
+            gradle -p mrt-tracker-app clean assembleRelease --no-build-cache --no-configuration-cache --rerun-tasks -Pvc="$VC" -Pvn="$VN" -Pchannel=beta -PupdateRepo="$GITHUB_REPOSITORY" -Pks="$GITHUB_WORKSPACE/signing/mrt-tracker.jks"
+            cp mrt-tracker-app/app/build/outputs/apk/release/app-release.apk "$APK"
+            python3 tools/public_hybrid.py verify "$APK"
+          fi
 
       - name: Verify and stage public release artifacts
         run: |

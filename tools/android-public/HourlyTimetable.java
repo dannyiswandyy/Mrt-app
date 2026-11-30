@@ -101,8 +101,17 @@ public final class HourlyTimetable extends JobService {
         }, "MrtHourlyTimetable").start();
     }
 
+    // More frequent foreground checks around the announced events; background scheduling stays hourly.
+    private static long eventInterval(long now) {
+        java.util.Calendar c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Singapore"));
+        c.setTimeInMillis(now);
+        int day = c.get(java.util.Calendar.DAY_OF_MONTH);
+        return c.get(java.util.Calendar.YEAR) == 2026 && c.get(java.util.Calendar.MONTH) == java.util.Calendar.DECEMBER
+                && (day == 5 || day == 6 || day == 25 || day == 26) ? 15L * 60 * 1000 : EVERY_MS;
+    }
     private static boolean due(Context c) {
-        return System.currentTimeMillis() - prefs(c).getLong("lastAttempt", 0L) >= EVERY_MS;
+        long now = System.currentTimeMillis(), last = prefs(c).getLong("lastAttempt", 0L);
+        return last <= 0 || now < last || now - last >= eventInterval(now);
     }
 
     @Override

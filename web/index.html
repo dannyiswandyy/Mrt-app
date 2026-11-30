@@ -1884,11 +1884,13 @@ h1 .brand-mark{border-radius:7px;box-shadow:0 0 0 1px var(--rule),0 1px 2px rgba
     // Reload only when actual trips, routes or service dates changed, not just the build timestamp.
     let timetableCheckedAt = Date.now(), timetableBusy = false;
     const refreshPublishedTimetable = async () => {
-      if (timetableBusy || document.hidden || Date.now() - timetableCheckedAt < 60 * 60 * 1000) return;
+      const sgDate = new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+      const interval = ["2026-12-05","2026-12-06","2026-12-25","2026-12-26"].includes(sgDate) ? 15*60*1000 : 60*60*1000;
+      if (timetableBusy || document.hidden || Date.now() - timetableCheckedAt < interval) return;
       timetableCheckedAt = Date.now();
       timetableBusy = true;
       try {
-        const raw = await getText("data/timetable.json?hour=" + Math.floor(Date.now() / 3600000), 8000);
+        const raw = await getText("data/timetable.json?slot=" + Math.floor(Date.now() / interval), 8000);
         if (!raw || !raw.startsWith("{")) return;
         const incoming = JSON.parse(raw), previous = tt ? JSON.parse(tt) : null;
         if (!incoming.lines || Object.keys(incoming.lines).length < 7 || !Array.isArray(incoming.services) || !incoming.services.length) return;
