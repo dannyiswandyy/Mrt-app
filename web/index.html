@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://server.arcgisonline.com https://i.ytimg.com; connect-src 'self' https://api-open.data.gov.sg https://api.data.gov.sg https://*.workers.dev; media-src 'none'; object-src 'none'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://server.arcgisonline.com https://i.ytimg.com; connect-src 'self' https://api-open.data.gov.sg https://api.data.gov.sg https://*.workers.dev https://rmkcqfidjipwfgamoiig.supabase.co; media-src 'none'; object-src 'none'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
@@ -11433,6 +11433,8 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
     sp: "https://spotters.sgtrains.com/spotting-train-splrt", sen: "https://spotters.sgtrains.com/spotting-train-se"};
   const normSet = v => String(v || "").trim().replace(/\s*\/\s*/g, "/").replace(/\s+/g, " ").slice(0, 16);
   const SP_KEY = "mrt.spots";
+  const communityPhysical=line=>["BP","SE","SW","PE","PW","SEN"].includes(line);
+  window.mrtSpotIntegrity=window.mrtSpotIntegrity||{sim:()=>!!SIM.time||!!window.mrtRailHistory?.active?.()||!!window.mrtExplorerReplay?.active?.()};
   let spots = store.get(SP_KEY, []); if (!Array.isArray(spots)) spots = [];
   // timetable intelligence picks up a new sighting straight away (it also looks every 30 s)
   const saveSpots = () => { store.set(SP_KEY, spots); try { if (window.mrtIntelligenceDiscover) window.mrtIntelligenceDiscover(); } catch(e){} };
@@ -11462,9 +11464,9 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
     // which train this is, so the map can tag it while it runs: its id for today's service, plus line, direction and
     // departure time as a fallback if the id changes (e.g. the timetable finishes loading)
     const tk = T ? esc(JSON.stringify({id: T.t.id, day: T.now.iso, dir: T.t.dir, dep: Number.isFinite(T.t.dep) ? Math.round(T.t.dep * 10) / 10 : null})) : "";
-    const slot = T && T.t.ref && window.ttSlotOf ? ttSlotOf(T.t.ref.tid) : "", fs = SET_FMT[SET_GROUP[x.line] || ""] || SET_FMT[""];
+    const slot = !communityPhysical(x.line)&&T?.t?.ref?.tid&&typeof ttSlotOf==="function" ? ttSlotOf(T.t.ref.tid) : "", fs = SET_FMT[SET_GROUP[x.line] || ""] || SET_FMT[""];
     return `<form class="sp-form" data-at="${opened}" data-t="${t}" data-line="${esc(x.line)}" data-sb="${T && T.sb ? esc(T.to) : ""}" data-tk="${tk}" data-slot="${esc(slot)}" data-dir="${T ? esc(T.full) : ""}">
-      ${slot || T ? `<p class="hint" style="margin:0">${slot ? `<b>Train slot ${esc(slot)}</b> (run T${esc(slot.padStart(3, "0"))}) · ` : ""}${x.line === "CG" ? "CGL" : esc(x.line)}${T ? ` · towards ${esc(T.full)}` : ""}</p>` : ""}
+      ${slot || T ? `<p class="hint" style="margin:0">${slot ? `<b>TRN ${esc(String(slot).padStart(3, "0"))}</b> (selected train) · ` : ""}${x.line === "CG" ? "CGL" : esc(x.line)}${T ? ` · towards ${esc(T.full)}` : ""}</p>` : ""}
       <div class="sp-kind" role="radiogroup" aria-label="What happened"><label><input type="radio" name="spk" value="spot" checked><span>Spotted</span></label><label><input type="radio" name="spk" value="ride"><span>Rode</span></label></div>
       <div class="sp-kind sp-when" role="radiogroup" aria-label="When you saw it"><label><input type="radio" name="sph" value="arr" checked><span>Arriving</span></label><label><input type="radio" name="sph" value="mid"><span>Stopped</span></label><label><input type="radio" name="sph" value="dep"><span>Leaving</span></label></div>
       <datalist id="spSetList">${[...new Set(spots.filter(s => s.set && (SET_GROUP[s.line] || s.line) === (SET_GROUP[x.line] || x.line)).map(s => s.set))].slice(0, 40).map(s => `<option value="${esc(s)}">`).join("")}</datalist>
@@ -11497,16 +11499,26 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
     }
     const kind = fd.get("spk") === "ride" ? "ride" : "spot";
     const ph = kind === "spot" ? (["arr", "mid", "dep"].includes(fd.get("sph")) ? String(fd.get("sph")) : "arr") : "";
-    const ak = ancKind({kind, ph});
-    let tk = null; try { tk = f.dataset.tk ? JSON.parse(f.dataset.tk) : null; } catch(err){}
-    if (tk) tk = anchorLink(f.dataset.line, tk, String(fd.get("st") || ""), at, ak);
-    const lo = tk ? learnFrom(f.dataset.line, tk, String(fd.get("st") || ""), at, ak) : null;
-    spots.unshift({id: Date.now().toString(36), at, line: f.dataset.line, model: String(fd.get("model") || ""), st: String(fd.get("st") || ""),
-      note: String(fd.get("note") || "").trim().slice(0, 120), kind, ...(ph ? {ph} : {}), sb: f.dataset.sb || "",
-      set: normSet(fd.get("set")), slot: f.dataset.slot || "", dir: f.dataset.dir || "", ...(tk ? {tk} : {}), ...(lo ? {lo} : {})});
-    if (spots.length > 2000) spots.length = 2000;
-    saveSpots(); tagIdx = null; spVer++;
-    sharedPost(spots[0]);
+    // Preserve the exact selected TRN, without changing the scheduled train position.
+    const fail=msg=>{let el=f.querySelector("[data-spot-error]");if(!el){el=document.createElement("p");el.className="hint";el.dataset.spotError="";el.setAttribute("role","alert");f.append(el);}el.textContent=msg;};
+    if(window.mrtSpotIntegrity?.sim?.())return fail("Exit simulated railway time before logging a real sighting.");
+    if(!Number.isFinite(at)||at>Date.now())return fail("Enter an observation time that has already occurred.");
+    let tk=null;try{tk=f.dataset.tk?JSON.parse(f.dataset.tk):null;}catch(_){}
+    const line=f.dataset.line,st=String(fd.get("st")||""),set=normSet(fd.get("set")),model=String(fd.get("model")||"");
+    if(!LINES[line]?.stations.some(x=>x[1]===st&&x[2]!=="TBA"&&(!x[2]||sgNowAt(at).iso>=x[2])))return fail("Choose an open station on the selected line.");
+    if(model&&!modelsOf(line).includes(model))return fail("Choose a model on this line.");
+    const slot=communityPhysical(line)?"":String(f.dataset.slot||"").replace(/^(?:TRN|T)\s*/i,"").trim();
+    if(slot&&(!/^\d{1,4}$/.test(slot)||Number(slot)<=0))return fail("Invalid selected TRN.");
+    if(slot&&tk?.day&&tk.day!==sgNowAt(at).iso)return fail("Reopen the train for the correct service day.");
+    const record={id:window.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),at,line,st,set,model,slot:slot?String(Number(slot)).padStart(3,"0"):"",dir:f.dataset.dir||"",note:String(fd.get("note")||"").trim().slice(0,120),kind,ph,sb:f.dataset.sb||"",integrity:"manual"};
+    const duplicate=spots.find(x=>x.line===line&&x.st===st&&x.set===set&&x.model===model&&Number(x.slot||0)===Number(record.slot||0)&&x.kind===kind&&Math.abs(x.at-at)<=120000);
+    if(!duplicate){
+      const next=[record,...spots].slice(0,2000);
+      try{const encoded=JSON.stringify(next);localStorage.setItem(SP_KEY,encoded);if(localStorage.getItem(SP_KEY)!==encoded)throw Error("Storage verification failed");}catch(_){return fail("Could not save on this device. Your form is still open; please retry.");}
+      spots=next;tagIdx=null;spVer++;mDirty=true;
+      window.dispatchEvent(new CustomEvent("mrt:spotting-changed",{detail:{id:record.id,action:"save",count:spots.length}}));
+      try{window.mrtIntelligenceDiscover?.();}catch(_){}
+    }
     const box = $("hxLog"); box.innerHTML = `<p class="sp-ok">Saved to your Spotter's log · ${spots.length} sighting${spots.length === 1 ? "" : "s"}</p><div class="mi-act"><button class="btn ghost" type="button" data-sp="log">Open Spotter's log</button></div>`;
     hmSub();
   });
@@ -11533,7 +11545,7 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
       <div class="hm-h"><h2>Badges</h2></div>
       <div class="sp-badges">${got.map(b => `<div class="sp-badge${b.done ? " on" : ""}" title="${esc(b.desc)}"><i>${esc(BADGE_IC[b.id] || "★")}</i><b>${esc(b.name)}</b><span>${b.done ? "Earned" : `${b.have}/${b.of}`} · ${esc(b.desc)}</span></div>`).join("")}</div>
       ${setsHTML()}
-      ${sharedHTML()}
+      ${window.mrtCommunity?.html()||""}
       ${learnHTML()}
       <div class="hm-h"><h2>Sightings${F.set ? ` of ${esc(F.set)}` : ""}</h2><button type="button" data-spv="export"${spots.length ? "" : " disabled"}>Export</button></div>
       ${spMsg ? `<p class="sp-ok">${esc(spMsg)}</p>` : ""}
@@ -11786,6 +11798,10 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
   window.spotShifts = (code, iso) => anchors(code, iso).shift;
   const depKey = (line, dir, dep) => `${line}|${dir}|${Math.round(dep * 10) / 10}`;
   window.spotTag = (line, t, iso) => {
+    if(!t)return null;
+    const selectedSlot=t.ref?.tid?ttSlotOf(t.ref.tid):"";
+    const exact=selectedSlot?window.spotSetFor(line,selectedSlot,iso):null;
+    if(exact)return exact;
     if (!tagIdx || tagIdx.day !== iso){
       tagIdx = {day: iso, id: new Map(), dep: new Map(), n: 0};
       for (let i = spots.length - 1; i >= 0; i--){            // oldest first, so the newest sighting of a train wins
@@ -11799,16 +11815,15 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
     if (own) return own;
     // a set you spotted on this train's slot earlier today: the same train, on a later trip (after turning back)
     const slot = t.ref && t.ref.tid ? ttSlotOf(t.ref.tid) : "";
-    return slot ? window.spotSetFor(line, slot, iso) : null;
+    return window.mrtCommunity?.mapTag(line,t,iso)||null;
   };
   /* Which train set is running a train slot today, from sightings on this phone (Spot this train). The slot keeps
      the same train all day, so a set spotted on slot 420 this morning is still slot 420 this afternoon (unless it's
      swapped, so the time it was spotted is shown). The latest sighting wins. */
   const sgDay = at => new Date(at + 8 * 3600e3).toISOString().slice(0, 10);              // the day in Singapore, like sgNow().iso
   window.spotSetFor = (line, slot, iso) => {
-    if (!slot) return null;
-    for (const s of spots) if (s.set && s.slot === slot && s.line === line && sgDay(s.at) === iso) return s;   // newest first
-    return null;
+    if (!slot||communityPhysical(line)) return null;
+    return spots.filter(s=>s.set&&Number(s.slot)===Number(slot)&&s.line===line&&(window.mrtCommunity?.activePersonalDuty?window.mrtCommunity.activePersonalDuty(s,iso):sgDay(s.at)===iso)).sort((a,b)=>b.at-a.at)[0]||null;
   };
   window.spotSetHTML = (line, slot, iso) => {
     const s = window.spotSetFor(line, slot, iso), run = "T" + String(slot).padStart(3, "0");
@@ -11816,11 +11831,12 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
     const mine = s ? `<p class="hint" style="margin:0"><b>${esc(s.set)}</b>${s.model ? ` · ${esc(s.model)}` : ""} · spotted ${esc(hm24(s.at))} at ${esc(s.st)} <span class="sb">app spotting</span></p>` : "";
     const sh = window.sharedSetFor ? window.sharedSetFor(line, slot, iso) : null;
     const shl = sh && !(s && s.set === sh.set && sh.n === 1) ? `<p class="hint" style="margin:0"><b>${esc(sh.set)}</b> · ${sh.n} spotter${sh.n === 1 ? "" : "s"} · last ${esc(hm24(sh.last.at))} at ${esc(sh.last.st)} <span class="sb">shared</span></p>` : "";
-    return `${mine}${shl}<p class="hint" style="margin:0"><a href="${esc(sg)}" target="_blank" rel="noopener">Look up run ${esc(run)} on SGTrains</a> (opens in your browser)</p>`;
+    return `${mine}${window.mrtCommunity?.runHTML(line,slot,iso)||""}<p class="hint" style="margin:0"><a href="${esc(sg)}" target="_blank" rel="noopener">Look up run ${esc(run)} on SGTrains</a> (opens in your browser)</p>`;
   };
   // the train sheet's line: "You logged: C151C · spotted at Bishan 7.12pm · note"
   window.spotTagHTML = (line, t, iso) => {
     const s = window.spotTag(line, t, iso); if (!s) return "";
+    if(s.source==="community")return window.mrtCommunity?.runHTML(line,t.ref?.tid?ttSlotOf(t.ref.tid):"",iso)||"";
     return `<p class="sp-you"><i aria-hidden="true">${s.kind === "ride" ? "★" : "◉"}</i><span><b>You logged:</b> ${esc(s.set ? s.set + (s.model ? " · " + s.model : "") : s.model || "model not sure")} · ${s.kind === "ride" ? "rode" : "spotted"} at ${esc(s.st)} ${esc(hm24(s.at))}${s.note ? ` · ${esc(s.note)}` : ""}${anchors(line, iso).tag.get(t.id) === s ? `<small>Position set from your sighting</small>` : ""}</span></p>`;
   };
 })();
@@ -11832,3 +11848,5 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
 <script src="disruption-engine.js"></script>
 <script src="spotter-schedule.js"></script>
 <script>window.MRT_PRODUCTION=true;window.MRT_DEV_FEATURES=false;</script><script src="eng-sightings-logic.js"></script><script src="eng-sightings.js"></script><script src="spotter-planner.js"></script><script src="ops-lab.js"></script><script src="smart.js"></script><script src="trip-reminders.js"></script><script src="mrt-insights.js"></script><script src="fleet-dex.js"></script><script src="bus.js"></script><script src="taxi-availability.js"></script>
+
+<script src="community-browser.js"></script><script src="community-native.js"></script>
