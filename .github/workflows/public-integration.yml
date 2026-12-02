@@ -29,7 +29,7 @@ jobs:
         run: |
           node tests/syntax-check.mjs
           node tests/timetable-check.js
-          node --test tests/future-lines.test.mjs tests/dwell-sync.test.mjs
+          node --test tests/future-lines.test.mjs tests/dwell-sync.test.mjs tests/community-public.test.mjs
       - name: Browser startup check
         run: |
           npm install --no-save --no-package-lock --silent playwright@1.49.1
