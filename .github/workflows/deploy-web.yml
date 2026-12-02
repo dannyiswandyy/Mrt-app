@@ -41,7 +41,7 @@ defaults:
 
 jobs:
   prepare:
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +61,7 @@ jobs:
           mkdir -p _site
           cp -R web/. _site/
           rm -rf _site/tools
+          python3 tools/public_runtime.py verify --target _site
           mkdir -p _site/data
           # What's new: every app version's changes, and the website's own since the newest app build ("Latest").
           # Read only: the app build saves each version (refs/notes/versions); this only reads them.
@@ -177,6 +178,7 @@ jobs:
           path: _site
   deploy:
     needs: [prepare, safety]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -198,6 +200,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Check shared public asset references
+        run: python3 tools/public_runtime.py check
       - name: Scripts have no syntax errors
         run: node tests/syntax-check.mjs
       - name: Timetable checks
