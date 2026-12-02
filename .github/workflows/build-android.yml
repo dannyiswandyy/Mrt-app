@@ -2500,6 +2500,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+          cache-read-only: false
 
       - name: Check existing signing key and Android SDK
         run: |
@@ -2507,21 +2508,27 @@ jobs:
           test -s "$ANDROID_HOME/platforms/android-34/android.jar"
           test -d "$ANDROID_HOME/build-tools/34.0.0"
 
-      # Downloads LTA's official train timetable and packs it into the app.
-      # Never fails the build: without it, the app falls back to estimated times.
-      - name: Fetch LTA train timetable
-        env:
-          LTA_ACCOUNT_KEY: ${{ secrets.LTA_ACCOUNT_KEY }}
-        run: python3 mrt-tracker-app/tools/build_timetable.py mrt-tracker-app data/lta-timetable.json
-
-      # The last good timetable is kept in this repository (data/lta-timetable.json), so a build
-      # where LTA's download fails still packs LTA's timetable instead of falling back to estimates.
-      # Building outlines and heights from OpenStreetMap near every station, for the 3D buildings on
-      # the map. A copy is kept between builds, so OpenStreetMap is only asked again once a month.
-      # Never fails the build: without it, the map just has no buildings.
-      - name: Identify map cache week
+      # Cache only geometry inputs, not unrelated UI, CSS or spotting changes.
+      - name: Identify map cache inputs
         id: map-key
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import hashlib, json, pathlib, re
+          page = pathlib.Path("mrt-tracker-app/app/src/main/assets/index.html").read_text(encoding="utf-8")
+          m = re.search(r"^const MAP = (\{.*\});\s*$", page, re.M)
+          defs = [re.search(r'\n  ' + code + r':\{name:"[^"]+"[^\n]*?stations:\[(.*?)\]\}', page) for code in ("RTS", "SEN")]
+          material = page
+          if m and all(defs):
+              try:
+                  data = json.loads(m.group(1))
+                  if data.get("stations") and data.get("paths"):
+                      material = m.group(1) + "\n" + "\n".join(d.group(0) for d in defs)
+              except (ValueError, TypeError, AttributeError):
+                  pass
+          print("geometry=" + hashlib.sha256(material.encode("utf-8")).hexdigest())
+          PY
+
       - name: Restore processed public map assets
         id: packed-map
         if: ${{ inputs.full_rebuild != true }}
@@ -2531,7 +2538,7 @@ jobs:
             mrt-tracker-app/app/src/main/assets/buildings.json
             mrt-tracker-app/app/src/main/assets/tracks.json
             mrt-tracker-app/app/src/main/assets/exits.json
-          key: public-map-v1-${{ runner.os }}-${{ steps.map-key.outputs.week }}-${{ hashFiles('tools/build_buildings.py', 'tools/build_tracks.py', 'tools/build_ura_rail.py', 'tools/build_onemap_rail.py', 'tools/build_exits.py', 'tools/lines.json', 'web/index.html', 'web/future-lines.js') }}
+          key: public-map-v2-${{ runner.os }}-${{ steps.map-key.outputs.week }}-${{ steps.map-key.outputs.geometry }}-${{ hashFiles('tools/build_buildings.py', 'tools/build_tracks.py', 'tools/build_ura_rail.py', 'tools/build_onemap_rail.py', 'tools/build_exits.py', 'tools/lines.json', 'web/future-lines.js', 'data/osm-buildings.json') }}
       - name: Validate restored geometry
         id: map-valid
         run: |
@@ -2542,34 +2549,60 @@ jobs:
           fi
 
       - name: Restore saved buildings
+        if: steps.map-valid.outputs.ready != 'true'
         uses: actions/cache/restore@v4
         with:
           path: osm-cache
           key: osm-buildings-v1-${{ github.run_id }}
           restore-keys: osm-buildings-v1-
 
-      - name: Fetch buildings from OpenStreetMap
-        if: steps.map-valid.outputs.ready != 'true'
-        run: |
-          # start from the full copy kept in the repository (data/osm-buildings.json, made by "Refresh 3D buildings"),
-          # so a slow OpenStreetMap day can't leave the app with only some of the buildings
-          if [ -s data/osm-buildings.json ] && [ ! -s osm-cache/buildings.json ]; then mkdir -p osm-cache && cp data/osm-buildings.json osm-cache/buildings.json; fi
-          python3 mrt-tracker-app/tools/build_buildings.py mrt-tracker-app osm-cache
-
-      - name: Fetch RTS Link and Sentosa Express tracks from OpenStreetMap
-        if: steps.map-valid.outputs.ready != 'true'
-        run: |
-          if [ -f mrt-tracker-app/tools/build_tracks.py ]; then
-            python3 mrt-tracker-app/tools/build_tracks.py mrt-tracker-app osm-cache
-          fi
-
       # Restore the last good URA source so a temporary data.gov.sg outage does not remove geometry.
       - name: Restore saved URA rail source
+        if: steps.map-valid.outputs.ready != 'true'
         uses: actions/cache/restore@v4
         with:
           path: osm-cache/ura-rail.geojson
           key: ura-rail-v1-${{ github.run_id }}
           restore-keys: ura-rail-v1-
+
+      # Independent timetable, buildings, tracks and exits use separate output files.
+      # URA and OneMap still run after tracks, preserving the existing validation.
+      - name: Refresh timetable and prepare missing map assets in parallel
+        env:
+          LTA_ACCOUNT_KEY: ${{ secrets.LTA_ACCOUNT_KEY }}
+          DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
+          MAP_READY: ${{ steps.map-valid.outputs.ready }}
+          FULL_REBUILD: ${{ inputs.full_rebuild }}
+        run: |
+          set -euo pipefail
+          python3 mrt-tracker-app/tools/build_timetable.py mrt-tracker-app data/lta-timetable.json &
+          PID_LTA=$!
+          if [ "$MAP_READY" != true ]; then
+            mkdir -p osm-cache
+            if [ -s data/osm-buildings.json ] && [ ! -s osm-cache/buildings.json ]; then cp data/osm-buildings.json osm-cache/buildings.json; fi
+            # Shorten optional downloads only when last-good raw inputs exist.
+            # A cold cache or explicit full rebuild retains the original download budgets.
+            if [ "$FULL_REBUILD" != true ]; then
+              if [ -s osm-cache/buildings.json ]; then export BUILDINGS_MAX_SECONDS=90; fi
+              if [ -s osm-cache/tracks.json ]; then export TRACKS_MAX_SECONDS=60; fi
+              if [ -s osm-cache/exits.json ]; then export EXITS_MAX_SECONDS=90; fi
+            fi
+            python3 mrt-tracker-app/tools/build_buildings.py mrt-tracker-app osm-cache &
+            PID_BLD=$!
+            python3 mrt-tracker-app/tools/build_tracks.py mrt-tracker-app osm-cache &
+            PID_TRK=$!
+            python3 mrt-tracker-app/tools/build_exits.py mrt-tracker-app osm-cache &
+            PID_EXT=$!
+            failed=0
+            for pid in "$PID_BLD" "$PID_TRK" "$PID_EXT"; do
+              wait "$pid" || failed=1
+            done
+            wait "$PID_LTA" || failed=1
+            if [ "$failed" != 0 ]; then echo '::error::Timetable or map preparation failed'; exit 1; fi
+          else
+            echo 'Reusing validated processed map assets; still refreshing LTA timetable.'
+            wait "$PID_LTA"
+          fi
 
       # Replace simplified MRT/LRT pieces with the official URA Master Plan rail alignment.
       # The builder falls back per-piece when a safe URA match cannot be made.
@@ -2610,22 +2643,11 @@ jobs:
 
       # Keep the downloaded URA source available for the next build.
       - name: Save URA rail source cache
-        if: hashFiles('osm-cache/ura-rail.geojson') != ''
+        if: steps.map-valid.outputs.ready != 'true' && hashFiles('osm-cache/ura-rail.geojson') != ''
         uses: actions/cache/save@v4
         with:
           path: osm-cache/ura-rail.geojson
           key: ura-rail-v1-${{ github.run_id }}
-
-      # Station exits from LTA's official exit list, with the places next to each exit (OpenStreetMap).
-      # Never fails the build: without it, station pages just don't list exits.
-      - name: Fetch station exits (LTA) and nearby places (OpenStreetMap)
-        if: steps.map-valid.outputs.ready != 'true'
-        env:
-          DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
-        run: |
-          if [ -f mrt-tracker-app/tools/build_exits.py ]; then
-            python3 mrt-tracker-app/tools/build_exits.py mrt-tracker-app osm-cache
-          fi
 
       - name: Save buildings for next time
         if: hashFiles('osm-fresh') != ''
