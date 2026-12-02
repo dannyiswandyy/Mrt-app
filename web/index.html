@@ -11476,6 +11476,7 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
       <label class="rt-f"><span>Time</span><input name="time" type="time" value="${t}"></label>
       <label class="rt-f sp-note"><span>Note</span><input name="note" maxlength="120" placeholder="Optional, e.g. livery or where you saw it" autocomplete="off"></label>
       ${T && T.sb ? `<p class="hint" style="margin:0">Special-bound: ends at ${esc(T.to)}.</p>` : ""}
+      <p class="hint" style="margin:0">${window.mrtCommunity?.inspect().automaticSharing?"Eligible new sightings are shared with the MRT Spotter community. Notes and GPS stay private.":"Private spotting: this sighting stays on this device."} <button class="btn ghost" type="button" data-community="account">Privacy</button></p>
       <div class="mi-act"><button class="btn" type="submit">Save sighting</button><button class="btn ghost" type="button" data-sp="cancel">Cancel</button></div>
     </form>`;
   };
@@ -11554,8 +11555,8 @@ const RT = {f: {from: "", to: "", fare: "adult"}, route: null, view: false, t0: 
         <select data-spf="model" aria-label="Model">${opt("", F.model, "All models")}${models.map(m => opt(m, F.model, m)).join("")}</select>
         <select data-spf="kind" aria-label="Spotted or rode">${opt("", F.kind, "Spotted & rode")}${opt("spot", F.kind, "Spotted")}${opt("ride", F.kind, "Rode")}</select></div>` : ""}
       <div class="sp-list">${list.length ? list.map(s => `<div class="sp-item" style="--c:var(--${esc(s.line)})"><div class="sp-h">${LINES[s.line] ? chip(s.line) : ""}<b>${esc(s.set ? s.set + (s.model ? " · " + s.model : "") : s.model || "Model not sure")}</b>${s.kind === "ride" ? `<span class="sp-tag">rode</span>` : ""}${s.sb ? `<span class="sb">to ${esc(s.sb)}</span>` : ""}<button type="button" data-spdel="${esc(s.id)}" aria-label="Delete this sighting">×</button></div>
-          <span>${esc(s.st)} · ${esc(hm24(s.at))}</span>${s.note ? `<span class="sp-n">${esc(s.note)}</span>` : ""}</div>`).join("")
-        : `<div class="fav-empty"><b>${spots.length ? "No sightings match" : "No sightings yet"}</b><p>${spots.length ? "Try other filters." : "Tap a train on the map, then Spot this train. Sightings stay on this phone."}</p></div>`}</div>`;
+          <span>${esc(s.st)} · ${esc(hm24(s.at))}</span>${s.note ? `<span class="sp-n">${esc(s.note)}</span>` : ""}${window.mrtCommunity?.shareStatus(s)||""}</div>`).join("")
+        : `<div class="fav-empty"><b>${spots.length ? "No sightings match" : "No sightings yet"}</b><p>${spots.length ? "Try other filters." : "Tap a train on the map, then Spot this train. Your personal log stays on this device; eligible train reports are shared automatically unless private spotting is selected."}</p></div>`}</div>`;
   }
   function spotRender(){ const r = $("spotRoot"); if (r) setHTML(r, spotHTML()); }
   function exportText(){
