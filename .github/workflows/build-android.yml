@@ -2868,6 +2868,7 @@ jobs:
         run: |
           node tests/timetable-check.js
           node --test tests/future-lines.test.mjs
+          node --test tests/community-public.test.mjs
       - name: Hybrid runner checks
         run: python3 -m unittest discover -s tests -p 'public_hybrid_test.py'
 
