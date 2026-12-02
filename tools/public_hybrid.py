@@ -140,9 +140,15 @@ def compile_pc():
 
 def verify(apk):
     sdk=Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "")
-    tools=sorted((sdk/"build-tools").glob("*"),reverse=True)
-    signer=next(p/"apksigner" for p in tools if (p/"apksigner").is_file())
-    aapt=next(p/"aapt" for p in tools if (p/"aapt").is_file())
+    # Match the build-tools version already required by build-android.yml.
+    # Newer apksigner releases change the human-readable certificate format.
+    # Do not silently select a different version or bypass signature verification.
+    tools=sdk/"build-tools"/"34.0.0"
+    signer=tools/"apksigner"
+    aapt=tools/"aapt"
+    if not signer.is_file() or not aapt.is_file():
+        raise RuntimeError("Required Android Build Tools 34.0.0 missing; refusing release")
+    print("Verifying public APK with Android Build Tools 34.0.0",flush=True)
     sig=subprocess.check_output([str(signer),"verify","--print-certs",apk],text=True)
     digests=[x.replace(":","").lower() for x in re.findall(r"(?im)^\s*Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$",sig)]
     cert=subprocess.check_output(["keytool","-exportcert","-alias","mrttracker","-keystore",str(ROOT/"signing/mrt-tracker.jks"),"-storepass","mrttracker"])
