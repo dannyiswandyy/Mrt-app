@@ -675,6 +675,7 @@ jobs:
           }
           MRTAPP_EOF
           mkdir -p 'mrt-tracker-app/app/src/main/java/sg/mrttracker/app'
+          cp tools/android/CommunitySightings.java mrt-tracker-app/app/src/main/java/sg/mrttracker/app/CommunitySightings.java
           cat > 'mrt-tracker-app/app/src/main/java/sg/mrttracker/app/MainActivity.java' <<'MRTAPP_EOF'
           package sg.mrttracker.app;
 
@@ -719,6 +720,7 @@ jobs:
 
               /** The app's own page, bundled inside the app. */
               private static final String PAGE_URL = "https://sg.mrttracker.app/assets/index.html";
+              static boolean isAppPage(String url) { return url != null && PAGE_URL.equals(url.split("#", 2)[0]); }
               private WebViewAssetLoader assetLoader;
               /** Where LTA's temporary timetable download links point. */
               private static final String LTA_FILES_HOST = "dmprod-datasets.s3.ap-southeast-1.amazonaws.com";
@@ -815,6 +817,7 @@ jobs:
                   // The Live cam starts playing as soon as its tab opens.
                   s.setMediaPlaybackRequiresUserGesture(false);
                   web.addJavascriptInterface(new Bridge(), "MrtApp");
+                  CommunitySightings.install(this, web, io);
                   // Offline: with no connection, map tiles and fonts come from the WebView's own cache.
                   watchNetwork();
 
