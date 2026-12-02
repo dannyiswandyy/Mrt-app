@@ -87,3 +87,18 @@ body .splTime,body .splSlot,body .b-t {font-variant-numeric:tabular-nums}
 body :is(.splHead,.sim-h,.cam-head,.ask-head) {border-bottom:1px solid var(--ui-border);padding-bottom:10px}
 body .simsheet section {border-inline-start:3px solid var(--ui-border);padding-inline-start:12px}
 body :is(.hist,.home,.sheet-body) .hchip {border-radius:10px;min-height:40px}
+
+
+/* Public community sightings: same themed panels and controls on web and Android. */
+#mrtCommunityFeed,.mrt-community-inline,.mrt-community-dialog {color:var(--fg);background:var(--panel);font:inherit}
+#mrtCommunityFeed,.mrt-community-inline {padding:12px;border:1px solid var(--ui-border);border-radius:var(--ui-radius);display:grid;gap:8px}
+.mrt-community-row {display:grid;gap:3px;border-bottom:1px solid var(--ui-border);padding:8px 0;min-width:0;overflow-wrap:anywhere}
+.mrt-community-row:last-child {border-bottom:0}
+.mrt-community-row small,.mrt-community-connection,.mrt-community-sharing small {font-size:12px;color:var(--muted)}
+.mrt-community-actions,.mrt-community-dialog-head,.mrt-community-summary-head,.mrt-community-sharing {display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.mrt-community-actions select {font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--ui-border);border-radius:10px;padding:6px}
+.mrt-community-dialog {width:min(92vw,460px);max-height:85dvh;overflow:auto;border:1px solid var(--ui-border);border-radius:var(--ui-radius);padding:16px}
+.mrt-community-dialog::backdrop {background:#0008}
+.mrt-community-dialog h2 {font:inherit;font-size:1.1rem;font-weight:700;margin:0}
+.mrt-community-dialog .toggle {display:flex;align-items:center;gap:8px}
+.mrt-community-dialog .toggle input {accent-color:var(--accent)}
