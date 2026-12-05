@@ -29,7 +29,7 @@ jobs:
       - name: Require verified private production build
         env:
           GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
-          SOURCE_RUN: ${{ inputs.run_id || '47528394728' }}
+          SOURCE_RUN: ${{ inputs.run_id || '47528766964' }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -41,8 +41,8 @@ jobs:
             [ "$STATUS" != completed ] || break
             sleep 10
           done
-          if [ "$SOURCE_RUN" = "47528394728" ]; then
-            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="270f82524f89685201b733dce568651ab0988439"'
+          if [ "$SOURCE_RUN" = "47528766964" ]; then
+            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="c3909bed7d93e6732715cd8e59fea8e2e06a9c9b"'
           fi
           python3 - <<'PY'
           import json
@@ -78,8 +78,11 @@ jobs:
           with zipfile.ZipFile("release/mrt-tracker.apk") as z:
             page=z.read("assets/index.html")
             assert b'MRT_NATIVE_RELEASE=true' in page and b'MRT_DEV_FEATURES=false' in page
+            changelog=z.read("assets/changelog.js")
           with tarfile.open("release/web-rc11.tar.gz") as t:
             t.extractall("_site",filter="data")
+          assert pathlib.Path("_site/changelog.js").read_bytes()==changelog
+          assert v["versionName"].encode() in changelog
           page=pathlib.Path("_site/index.html").read_text()
           assert 'mrt-web-release' in page and 'MRT_WEB_RELEASE=true' in page and 'MRT_DEV_FEATURES=false' in page
           assert 'Native Public Preview required' not in page
@@ -133,6 +136,6 @@ jobs:
           VN=$(python3 -c 'import json;print(json.load(open("version.json"))["versionName"])')
           gh release upload latest mrt-tracker.apk web-rc11.tar.gz checksums.sha256 source-commit --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload latest version.json --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit latest --title "MRT Spotter $VN" --notes "RC11 major update with production hotfix: restored original public launcher icon, NFC card checker and supported edge-to-edge display. Includes upgraded timetable engine, satellite tracker, Line Board, community spotting and railway intelligence." --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          gh release edit latest --title "MRT Spotter $VN" --notes "RC11 major update with production hotfix: restored original public launcher icon, NFC card checker, supported edge-to-edge display and the public What's new history. Includes upgraded timetable engine, satellite tracker, Line Board, community spotting and railway intelligence." --draft=false --latest --repo "$GITHUB_REPOSITORY"
           gh release view latest --repo "$GITHUB_REPOSITORY" --json assets,isDraft > /tmp/released.json
           python3 -c 'import json; d=json.load(open("/tmp/released.json")); assert not d["isDraft"] and {"mrt-tracker.apk","version.json","web-rc11.tar.gz","checksums.sha256","source-commit"} <= {a["name"] for a in d["assets"]}'
