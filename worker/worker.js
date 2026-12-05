@@ -189,20 +189,33 @@ async function upstreamGtfsRt(ep, key, ttl) {
   if (hit && hit.until > now) {
     return new Response(hit.body, {status: hit.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": `public, max-age=${Math.min(ttl, 45)}`}});
   }
-  const r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json"}});
+  let r;
+  try { r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json"}}); }
+  catch (_) { return text(502, "GTFS-Realtime LTA metadata request failed."); }
   if (r.status !== 200) return new Response("", {status: r.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
   const ctype = (r.headers.get("content-type") || "").toLowerCase();
   let bytes;
   if (ctype.includes("json")) {
-    const data = await r.json();
+    let data; try { data = await r.json(); } catch (_) { return text(502, "GTFS-Realtime metadata JSON invalid."); }
     const item = Array.isArray(data?.value) ? data.value[0] : (data?.value && typeof data.value === "object" ? data.value : data);
     const rawLink = item?.link ?? item?.Link;
     const link = typeof rawLink === "string" ? rawLink.trim() : "";
     if (!link) return text(502, "GTFS-Realtime link missing.");
     if (!isSafeGtfsLink(link)) return text(502, "Unexpected GTFS-Realtime host.");
-    const pbRes = await fetch(link, {headers: {"User-Agent": UA}, redirect: "error"});
+    let pbRes;
+    try {
+      let next = link;
+      for (let hop = 0; hop <= 2; hop++) {
+        if (!isSafeGtfsLink(next)) return text(502, "Unexpected GTFS-Realtime redirect host.");
+        pbRes = await fetch(next, {headers: {"User-Agent": UA}, redirect: "manual"});
+        if (![301,302,303,307,308].includes(pbRes.status)) break;
+        const location = pbRes.headers.get("location");
+        if (!location || hop === 2) return text(502, "GTFS-Realtime download redirect failed.");
+        next = new URL(location,next).href;
+      }
+    } catch (_) { return text(502, "GTFS-Realtime signed download request failed."); }
     if (pbRes.status !== 200) return new Response("", {status: pbRes.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
-    const buf = await pbRes.arrayBuffer();
+    let buf; try { buf = await pbRes.arrayBuffer(); } catch (_) { return text(502, "GTFS-Realtime signed download body failed."); }
     if (buf.byteLength > 8 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
     bytes = new Uint8Array(buf);
   } else {
