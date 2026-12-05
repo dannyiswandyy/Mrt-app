@@ -21,6 +21,7 @@ jobs:
   prepare:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,17 +29,26 @@ jobs:
       - name: Require verified private production build
         env:
           GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
-          SOURCE_RUN: ${{ inputs.run_id || '47524009368' }}
+          SOURCE_RUN: ${{ inputs.run_id || '47528394728' }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
-          gh api "repos/sgmrtspotter/mrt-dev-app/actions/runs/$SOURCE_RUN" > /tmp/source-run.json
+          # The authorized production hotfix is queued now; never publish until its build finishes successfully.
+          for attempt in $(seq 1 90); do
+            gh api "repos/sgmrtspotter/mrt-dev-app/actions/runs/$SOURCE_RUN" > /tmp/source-run.json
+            STATUS=$(python3 -c 'import json;print(json.load(open("/tmp/source-run.json"))["status"])')
+            [ "$STATUS" != completed ] || break
+            sleep 10
+          done
+          if [ "$SOURCE_RUN" = "47528394728" ]; then
+            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="270f82524f89685201b733dce568651ab0988439"'
+          fi
           python3 - <<'PY'
           import json
           j=json.load(open('/tmp/source-run.json'))
           assert j["head_branch"]=="production-rc11-candidate"
-          assert j["conclusion"]=="success" and j["name"]=="Production RC11 release candidate"
+          assert j["status"]=="completed" and j["conclusion"]=="success" and j["name"]=="Production RC11 release candidate"
           open('/tmp/source-sha','w').write(j["head_sha"]+"\n")
           PY
           mkdir release
@@ -123,6 +133,6 @@ jobs:
           VN=$(python3 -c 'import json;print(json.load(open("version.json"))["versionName"])')
           gh release upload latest mrt-tracker.apk web-rc11.tar.gz checksums.sha256 source-commit --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload latest version.json --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit latest --title "MRT Spotter $VN" --notes "Major MRT Spotter update: upgraded timetable engine, satellite tracker, Line Board, community spotting and railway intelligence." --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          gh release edit latest --title "MRT Spotter $VN" --notes "RC11 major update with production hotfix: restored original public launcher icon, NFC card checker and supported edge-to-edge display. Includes upgraded timetable engine, satellite tracker, Line Board, community spotting and railway intelligence." --draft=false --latest --repo "$GITHUB_REPOSITORY"
           gh release view latest --repo "$GITHUB_REPOSITORY" --json assets,isDraft > /tmp/released.json
           python3 -c 'import json; d=json.load(open("/tmp/released.json")); assert not d["isDraft"] and {"mrt-tracker.apk","version.json","web-rc11.tar.gz","checksums.sha256","source-commit"} <= {a["name"] for a in d["assets"]}'
