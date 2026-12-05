@@ -41,7 +41,7 @@ jobs:
           for(const [kind,payload] of [['trips',{value:[{link:url}]}],['alerts',{value:{Link:url}}]]) {
             globalThis.fetch=async (u,opts)=> {
               if(String(u).startsWith('https://datamall2.mytransport.sg/')) return Response.json(payload);
-              assert.equal(u,url); assert.equal(opts.redirect,'error'); assert.equal(opts.headers.AccountKey,undefined);
+              assert.equal(u,url); assert.equal(opts.redirect,'manual'); assert.equal(opts.headers.AccountKey,undefined);
               return new Response(new Uint8Array([10,3,10,1,50]));
             };
             const res=await worker.fetch(request(kind),env,{});
