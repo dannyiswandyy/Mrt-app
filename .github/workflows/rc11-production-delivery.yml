@@ -85,17 +85,6 @@ jobs:
           assert 'Native Public Preview required' not in page
           assert not any(p.suffix=='.part' for p in pathlib.Path("_site").rglob('*'))
           PY
-      - name: Preserve prior release for rollback
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir rollback
-          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern mrt-tracker.apk --pattern version.json --dir rollback
-          OLD=$(python3 -c 'import json;print(json.load(open("rollback/version.json"))["versionCode"])')
-          if ! gh release view "rollback-$OLD" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "rollback-pre-rc11-$OLD" rollback/mrt-tracker.apk rollback/version.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MRT Spotter rollback $OLD" --notes "Previous signed APK retained for recovery." --prerelease --latest=false
-          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:
