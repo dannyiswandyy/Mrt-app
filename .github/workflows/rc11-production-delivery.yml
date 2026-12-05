@@ -48,14 +48,20 @@ jobs:
           open('/tmp/source-sha','w').write(j["head_sha"]+"\n")
           PY
           mkdir -p release
-          gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release
+          # Download independent artifacts together, but both must succeed before validation.
+          gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release &
+          CANDIDATE_PID=$!
+          curl --fail --silent --show-error --location --retry 2 https://github.com/dannyiswandyy/Mrt-app/releases/latest/download/mrt-tracker.apk -o /tmp/prior.apk &
+          PRIOR_PID=$!
+          wait "$CANDIDATE_PID"
+          wait "$PRIOR_PID"
           diff /tmp/source-sha release/source-commit
           (cd release && sha256sum --check --strict checksums.sha256)
           python3 tools/render_production_release_notes.py release
       - name: Verify compatibility and safely extract website
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error --location --retry 2 https://github.com/dannyiswandyy/Mrt-app/releases/latest/download/mrt-tracker.apk -o /tmp/prior.apk
+          test -s /tmp/prior.apk
           S="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
           "$S" verify --print-certs /tmp/prior.apk > /tmp/prior-cert
@@ -92,6 +98,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rc11-validated-delivery
+          compression-level: 0
           path: release/
           retention-days: 3
           if-no-files-found: error
