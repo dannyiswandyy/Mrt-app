@@ -28,7 +28,7 @@
 const LTA = "https://datamall2.mytransport.sg/ltaodataservice/";
 const LTA_LINES = new Set(["CCL", "CEL", "CGL", "DTL", "EWL", "NEL", "NSL", "BPL", "SLRT", "PLRT", "TEL"]);
 const GTFS_RT_EPS = {trips: "GTFSRealtimeTrainTripUpdates", alerts: "GTFSRealTimeTrainServiceAlerts"};
-const GTFS_LINK_HOSTS = [".amazonaws.com", ".mytransport.sg", ".lta.gov.sg", ".cloudfront.net", ".blob.core.windows.net", ".azureedge.net"];
+const GTFS_LINK_HOST = "dmprod-datasets.s3.ap-southeast-1.amazonaws.com";
 const YT_HANDLES = new Set(["@railcamsg"]);
 const WX = "https://api-open.data.gov.sg/v2/real-time/api/";
 const WX_PATHS = new Set(["two-hr-forecast", "rainfall", "air-temperature", "wind-direction", "wind-speed", "weather?api=lightning"]);
@@ -174,7 +174,7 @@ function isSafeGtfsLink(raw) {
   if (u.protocol !== "https:") return false;
   const host = u.hostname.toLowerCase();
   if (!host || host === "localhost" || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(":")) return false;
-  return GTFS_LINK_HOSTS.some(sfx => host === sfx.slice(1) || host.endsWith(sfx));
+  return host === GTFS_LINK_HOST && !u.username && !u.password && (!u.port || u.port === "443");
 }
 function bytesToBase64(bytes) {
   let bin = "";
@@ -189,25 +189,28 @@ async function upstreamGtfsRt(ep, key, ttl) {
   if (hit && hit.until > now) {
     return new Response(hit.body, {status: hit.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": `public, max-age=${Math.min(ttl, 45)}`}});
   }
-  const r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json, application/x-protobuf, application/octet-stream"}});
+  const r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json"}});
   if (r.status !== 200) return new Response("", {status: r.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
   const ctype = (r.headers.get("content-type") || "").toLowerCase();
   let bytes;
   if (ctype.includes("json")) {
     const data = await r.json();
-    const link = data && Array.isArray(data.value) && data.value[0] && typeof data.value[0].Link === "string" ? data.value[0].Link.trim() : "";
+    const item = Array.isArray(data?.value) ? data.value[0] : (data?.value && typeof data.value === "object" ? data.value : data);
+    const rawLink = item?.link ?? item?.Link;
+    const link = typeof rawLink === "string" ? rawLink.trim() : "";
     if (!link) return text(502, "GTFS-Realtime link missing.");
     if (!isSafeGtfsLink(link)) return text(502, "Unexpected GTFS-Realtime host.");
-    const pbRes = await fetch(link, {headers: {"User-Agent": UA}});
+    const pbRes = await fetch(link, {headers: {"User-Agent": UA}, redirect: "error"});
     if (pbRes.status !== 200) return new Response("", {status: pbRes.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
     const buf = await pbRes.arrayBuffer();
-    if (buf.byteLength > 5 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
+    if (buf.byteLength > 8 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
     bytes = new Uint8Array(buf);
   } else {
     const buf = await r.arrayBuffer();
     if (buf.byteLength > 5 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
     bytes = new Uint8Array(buf);
   }
+  if (!bytes.length) return text(502, "GTFS-Realtime feed empty.");
   const b64 = bytesToBase64(bytes);
   if (memo.size > 200) memo.clear();
   memo.set(cacheKey, {status: 200, body: b64, type: "text/plain; charset=utf-8", until: now + ttl * 1000});
