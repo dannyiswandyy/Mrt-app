@@ -51,7 +51,7 @@ jobs:
           gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release
           diff /tmp/source-sha release/source-commit
           (cd release && sha256sum --check --strict checksums.sha256)
-          python3 -c 'import json;print(json.load(open("release/production-request.json"))["release_notes"])' > release/public-release-notes.md
+          python3 tools/render_production_release_notes.py release
       - name: Verify compatibility and safely extract website
         run: |
           set -euo pipefail
