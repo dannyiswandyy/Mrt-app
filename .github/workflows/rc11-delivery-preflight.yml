@@ -1,0 +1,22 @@
+name: RC11 artifact delivery preflight
+on:
+  push:
+    branches: [rc11-delivery-staging]
+    paths: ['.github/workflows/rc11-delivery-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  transfer-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify secure cross-repository artifact access
+        env:
+          GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN || secrets.DEV_UPDATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::No private Actions read credential configured for production artifact delivery."
+            exit 1
+          fi
+          gh api repos/sgmrtspotter/mrt-dev-app/actions/runs/47523461885 --jq '{status,conclusion,head_branch}'
+          echo "Cross-repository read access verified. No assets published."
