@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_run": "47564173442",
-  "source_sha": "17b7b3163dc7d1d0e378eb1f23a61e952808c783",
-  "release_notes": "Introducing optional Immersive Map mode with fullscreen railway tracking, compact map controls, responsive layouts for portrait, landscape, tablets and small windows, an improved Quick Guide, and reduced unnecessary UI rendering and resize processing. Existing timetable and community spotting functionality retained."
+  "source_run": "47565612888",
+  "source_sha": "073317e6a3bf195cfe203a08cb16d9122c027c68",
+  "release_notes": "Public channel hotfix: remove the raw LTA timetable download tool from public Settings and restrict native raw timetable exports to Dev. Automatic timetable refresh, Explorer Pass and historical replay, Immersive Map and community spotting remain available under their existing access rules."
 }
