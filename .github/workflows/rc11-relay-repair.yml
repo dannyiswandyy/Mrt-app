@@ -2,7 +2,7 @@ name: RC11 realtime relay repair
 on:
   push:
     branches: [rc11-delivery-staging]
-    paths: ['.github/workflows/rc11-relay-repair.yml']
+    paths: ['.github/workflows/rc11-relay-repair.yml', 'worker/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test signed-link parser and relay behavior
+        working-directory: worker
+        run: |
+          cp worker.js /tmp/rc11-worker.mjs
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const {default: worker}=await import('file:///tmp/rc11-worker.mjs');
+          const origin='https://dannyiswandyy.github.io';
+          const env={LTA_KEY:'mock-only',ALLOWED_ORIGINS:origin};
+          const url='https://dmprod-datasets.s3.ap-southeast-1.amazonaws.com/mock';
+          const request=(kind)=>new Request('https://example.com/lta/GTFSRealtime?kind='+kind,{headers:{Origin:origin}});
+          for(const [kind,payload] of [['trips',{value:[{link:url}]}],['alerts',{value:{Link:url}}]]) {
+            globalThis.fetch=async (u,opts)=> {
+              if(String(u).startsWith('https://datamall2.mytransport.sg/')) return Response.json(payload);
+              assert.equal(u,url); assert.equal(opts.redirect,'error'); assert.equal(opts.headers.AccountKey,undefined);
+              return new Response(new Uint8Array([10,3,10,1,50]));
+            };
+            const res=await worker.fetch(request(kind),env,{});
+            assert.equal(res.status,200);assert.equal(await res.text(),Buffer.from([10,3,10,1,50]).toString('base64'));
+          }
+          assert.equal((await worker.fetch(new Request('https://example.com/health'),env,{})).status,403);
+          console.log('Both signed-link response variants and origin checks passed');
+          JS
       - name: Deploy the existing reviewed relay implementation
         working-directory: worker
         env:
@@ -39,13 +62,20 @@ jobs:
       - name: Verify real relay response
         run: |
           python3 - <<'PY'
-          import urllib.request,json,base64,time
+          import urllib.request,urllib.error,json,base64,time
           root="https://mrt-relay.dannyiswandyy.workers.dev"
           headers={"Origin":"https://dannyiswandyy.github.io","User-Agent":"MRT-Release-Check"}
           def read(path):
-            with urllib.request.urlopen(urllib.request.Request(root+path,headers=headers),timeout=30) as r:
-              assert r.headers.get("Access-Control-Allow-Origin")==headers["Origin"]
-              return r.read()
+            try:
+              with urllib.request.urlopen(urllib.request.Request(root+path,headers=headers),timeout=30) as r:
+                assert r.headers.get("Access-Control-Allow-Origin")==headers["Origin"]
+                return r.read()
+            except urllib.error.HTTPError as e:
+              # Only print controlled relay error messages; never print upstream signed links.
+              body=e.read(200).decode("utf-8","replace")
+              safe=body if body.startswith(("GTFS-Realtime","Unexpected GTFS","The relay couldn't","No LTA key")) else "(body omitted)"
+              print(path, e.code, safe, flush=True)
+              raise
           for _ in range(3):
             if json.loads(read("/health")).get("gtfsrt") is True: break
             time.sleep(4)
