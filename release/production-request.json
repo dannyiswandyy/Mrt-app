@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "source_run": "47529507750",
+  "source_sha": "e6bc07d4e149ab8bf1a7076266723dc344b9eafc",
+  "release_notes": "Restored the public launcher icon, automatic NFC card checker, supported edge-to-edge display and public release history. Includes the RC11 timetable engine, satellite tracker, Line Board, community spotting and railway intelligence."
+}
