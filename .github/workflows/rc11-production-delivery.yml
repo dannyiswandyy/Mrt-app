@@ -29,7 +29,7 @@ jobs:
       - name: Require verified private production build
         env:
           GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
-          SOURCE_RUN: ${{ inputs.run_id || '47528766964' }}
+          SOURCE_RUN: ${{ inputs.run_id || '47529507750' }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
@@ -41,8 +41,8 @@ jobs:
             [ "$STATUS" != completed ] || break
             sleep 10
           done
-          if [ "$SOURCE_RUN" = "47528766964" ]; then
-            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="c3909bed7d93e6732715cd8e59fea8e2e06a9c9b"'
+          if [ "$SOURCE_RUN" = "47529507750" ]; then
+            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="e6bc07d4e149ab8bf1a7076266723dc344b9eafc"'
           fi
           python3 - <<'PY'
           import json
