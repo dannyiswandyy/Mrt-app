@@ -2,13 +2,8 @@ name: Deliver verified RC11 production assets
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/rc11-production-delivery.yml']
+    paths: ['release/production-request.json']
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: Successful private production RC11 workflow run ID
-        required: true
-        type: string
 permissions:
   contents: write
   actions: read
@@ -29,11 +24,14 @@ jobs:
       - name: Require verified private production build
         env:
           GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
-          SOURCE_RUN: ${{ inputs.run_id || '47529507750' }}
         run: |
           set -euo pipefail
           test -n "$GH_TOKEN"
+          SOURCE_RUN=$(python3 -c 'import json;print(json.load(open("release/production-request.json"))["source_run"])')
+          SOURCE_SHA=$(python3 -c 'import json;print(json.load(open("release/production-request.json"))["source_sha"])')
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          export SOURCE_SHA
           # The authorized production hotfix is queued now; never publish until its build finishes successfully.
           for attempt in $(seq 1 90); do
             gh api "repos/sgmrtspotter/mrt-dev-app/actions/runs/$SOURCE_RUN" > /tmp/source-run.json
@@ -41,12 +39,10 @@ jobs:
             [ "$STATUS" != completed ] || break
             sleep 10
           done
-          if [ "$SOURCE_RUN" = "47529507750" ]; then
-            python3 -c 'import json;assert json.load(open("/tmp/source-run.json"))["head_sha"]=="e6bc07d4e149ab8bf1a7076266723dc344b9eafc"'
-          fi
           python3 - <<'PY'
-          import json
+          import json,os
           j=json.load(open('/tmp/source-run.json'))
+          assert j['head_sha']==os.environ['SOURCE_SHA']
           assert j["head_branch"]=="production-rc11-candidate"
           assert j["status"]=="completed" and j["conclusion"]=="success" and j["name"]=="Production RC11 release candidate"
           open('/tmp/source-sha','w').write(j["head_sha"]+"\n")
@@ -55,6 +51,7 @@ jobs:
           gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release
           diff /tmp/source-sha release/source-commit
           (cd release && sha256sum --check --strict checksums.sha256)
+          python3 -c 'import json;print(json.load(open("release/production-request.json"))["release_notes"])' > release/public-release-notes.md
       - name: Verify compatibility and safely extract website
         run: |
           set -euo pipefail
@@ -96,8 +93,8 @@ jobs:
           mkdir rollback
           gh release download latest --repo "$GITHUB_REPOSITORY" --pattern mrt-tracker.apk --pattern version.json --dir rollback
           OLD=$(python3 -c 'import json;print(json.load(open("rollback/version.json"))["versionCode"])')
-          if ! gh release view "rollback-pre-rc11-$OLD" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "rollback-pre-rc11-$OLD" rollback/mrt-tracker.apk rollback/version.json --repo "$GITHUB_REPOSITORY" --target 0e84fb91d9d8615122a944d510aab9b0608440f1 --title "Pre-RC11 rollback $OLD" --notes "Previous signed APK retained for recovery." --prerelease --latest=false
+          if ! gh release view "rollback-$OLD" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "rollback-pre-rc11-$OLD" rollback/mrt-tracker.apk rollback/version.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "MRT Spotter rollback $OLD" --notes "Previous signed APK retained for recovery." --prerelease --latest=false
           fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
@@ -136,6 +133,6 @@ jobs:
           VN=$(python3 -c 'import json;print(json.load(open("version.json"))["versionName"])')
           gh release upload latest mrt-tracker.apk web-rc11.tar.gz checksums.sha256 source-commit --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload latest version.json --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit latest --title "MRT Spotter $VN" --notes "RC11 major update with production hotfix: restored original public launcher icon, NFC card checker, supported edge-to-edge display and the public What's new history. Includes upgraded timetable engine, satellite tracker, Line Board, community spotting and railway intelligence." --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          gh release edit latest --title "MRT Spotter $VN" --notes-file public-release-notes.md --draft=false --latest --repo "$GITHUB_REPOSITORY"
           gh release view latest --repo "$GITHUB_REPOSITORY" --json assets,isDraft > /tmp/released.json
           python3 -c 'import json; d=json.load(open("/tmp/released.json")); assert not d["isDraft"] and {"mrt-tracker.apk","version.json","web-rc11.tar.gz","checksums.sha256","source-commit"} <= {a["name"] for a in d["assets"]}'
