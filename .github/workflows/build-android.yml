@@ -10,17 +10,15 @@
 # Each one only builds when that file itself is saved (or from Actions > Run workflow).
 name: Build MRT Tracker app
 
+# RC11 is built privately and delivered as signed artifacts. This legacy workflow is retained
+# for explicit emergency rollback only; never automatically replace the newer app.
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/build-android.yml
-      - .github/workflows/public-pc-compile.yml
-      - tools/**
-      - web/**
-      - tests/**
   workflow_dispatch:
     inputs:
+      legacy_rollback:
+        description: Explicitly rebuild the pre-RC11 legacy app (emergency only)
+        type: boolean
+        default: false
       cloud_only:
         description: Force hosted compilation
         type: boolean
@@ -50,7 +48,7 @@ defaults:
 jobs:
   build:
     # Never publish a public APK from a feature branch or pull request.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.legacy_rollback == true
     permissions:
       contents: read
       actions: write
@@ -2815,7 +2813,7 @@ jobs:
   publish:
     name: Publish verified public APK
     needs: [build, safety, browser]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.legacy_rollback == true
     runs-on: ubuntu-latest
     permissions:
       contents: write
