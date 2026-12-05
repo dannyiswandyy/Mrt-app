@@ -17,30 +17,38 @@ jobs:
   prepare:
     runs-on: ubuntu-24.04
     steps:
-      - name: Retrieve current production web archive
+      - name: Retrieve and verify release archive and audited timetable concurrently
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ github.token }}
+          SNAPSHOT_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p _site
-          gh release download latest --repo "$GITHUB_REPOSITORY" --pattern web-rc11.tar.gz --pattern checksums.sha256 --pattern version.json
-          grep '  web-rc11.tar.gz$' checksums.sha256 | sha256sum --check --strict
-          python3 - <<'PY'
+          mkdir -p _site /tmp/mrt-snapshot
+          (
+            export GH_TOKEN="$RELEASE_TOKEN"
+            gh release download latest --repo "$GITHUB_REPOSITORY" --pattern web-rc11.tar.gz --pattern checksums.sha256 --pattern version.json
+            grep '  web-rc11.tar.gz$' checksums.sha256 | sha256sum --check --strict
+            python3 - <<'PY'
           import tarfile,pathlib
           with tarfile.open("web-rc11.tar.gz") as t:
             t.extractall("_site",filter="data")
           assert "MRT_WEB_RELEASE=true" in pathlib.Path("_site/index.html").read_text()
           PY
+          ) &
+          ARCHIVE_PID=$!
+          (
+            export GH_TOKEN="$SNAPSHOT_TOKEN"
+            RUN=$(gh run list --repo sgmrtspotter/mrt-dev-app --workflow monitor-lta-timetable.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$RUN" ]; then
+              gh run download "$RUN" --repo sgmrtspotter/mrt-dev-app --name audited-public-timetable --dir /tmp/mrt-snapshot || echo "::warning::No newer audited snapshot; keep the released timetable."
+            fi
+          ) &
+          SNAPSHOT_PID=$!
+          wait "$ARCHIVE_PID"
+          wait "$SNAPSHOT_PID"
       - name: Apply latest audited timetable if compatible
-        env:
-          GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p /tmp/mrt-snapshot
-          RUN=$(gh run list --repo sgmrtspotter/mrt-dev-app --workflow monitor-lta-timetable.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$RUN" ]; then
-            gh run download "$RUN" --repo sgmrtspotter/mrt-dev-app --name audited-public-timetable --dir /tmp/mrt-snapshot || echo "::warning::No newer audited snapshot; keep the released timetable."
-          fi
           python3 - <<'PY'
           import pathlib,json
           p=pathlib.Path("/tmp/mrt-snapshot/lta-timetable.json")
