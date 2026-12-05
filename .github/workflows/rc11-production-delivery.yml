@@ -47,7 +47,7 @@ jobs:
           assert j["status"]=="completed" and j["conclusion"]=="success" and j["name"]=="Production RC11 release candidate"
           open('/tmp/source-sha','w').write(j["head_sha"]+"\n")
           PY
-          mkdir release
+          mkdir -p release
           gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release
           diff /tmp/source-sha release/source-commit
           (cd release && sha256sum --check --strict checksums.sha256)
