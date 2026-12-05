@@ -2,6 +2,18 @@
 
 This is the **public** MRT Tracker app and website. Danny works on it with more than one AI (Claude, ChatGPT, Grok). Read this before changing anything, so you don't undo each other's work. New features are tried in MRT Dev (the `mrt-dev-app` repo) first and only come here when Danny asks.
 
+## Mandatory production synchronization policy (5 December 2026)
+
+This section supersedes conflicting legacy build-path descriptions below. "Sync public to dev" means explicit promotion of the approved public feature set, not publication of the Dev APK or a blind copy of Dev settings. Public Preview is the feature-parity reference; private experimental tools and the preview HTML importer remain excluded. Public source protection is retained.
+
+- Maintain separate Dev, Public Preview and Public identities. Public Android is `sg.mrttracker.app`, signed with the existing production certificate; its launcher layers are the approved public artwork, not Dev/Preview assets. Verify actual packaged pixels using the APK resource table.
+- Production and Public Preview must provide the same approved native capabilities (including NFC card checker, foreground auto-scan, community transport, location and supported edge-to-edge). Keep trusted-page/foreground restrictions and the Dev-only/manual-import boundaries. Web shares approved features subject to explicit browser limitations; do not claim web can read Android NFC cards.
+- The public changelog comes from PUBLIC release history, not private commit history. Generate a nonempty version-matched changelog, retain historical entries, and bundle identical changelog bytes in the signed APK and web archive. Include clear public-facing notes.
+- Use the private `production-rc11-candidate` branch and its `.github/workflows/production-rc11.yml` to build from the exact approved Public Preview source. Update the approved source and checksum manifest deliberately for each new promotion; never accidentally reuse an older candidate or substitute the Dev bundle.
+- In the public repository, `release/production-request.json` is the promotion request: exact private production workflow run ID, immutable source commit SHA and public release notes. Update it only when the user explicitly authorizes public synchronization. The reusable delivery workflow checks completion, source identity, hashes, signing, version monotonicity, and public channel markers before deploying. Do not rewrite the delivery workflow for each release.
+- The public repository is a distribution repository for current signed APK and verified web archive; its legacy inline Android builder and old web files are NOT current production source. Do not trigger a legacy release or reintroduce the legacy website automatically. Scheduled web refresh must use the current verified archive.
+- Verify the actual public Android UI against the approved Public Preview, including Home tool directory, NFC entry/scan lifecycle, What's new, map/Line Board, spotting migration, Explorer gating, and approved shared features. Browser mock tests are not physical NFC/device tests. Report remaining limitations explicitly. Never bypass a failed check or claim a release before publication succeeds.
+
 ## Shared core and channel controls
 
 The user wants **public Android + public website + private Dev Android** to share approved underlying intelligence and bug fixes. Core capability should not silently fall behind on production just because Dev receives a change. Experimental features can exist in the shared logic but must remain hidden and disabled on public surfaces until expressly approved.
