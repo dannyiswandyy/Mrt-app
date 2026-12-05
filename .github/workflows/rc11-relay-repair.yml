@@ -1,0 +1,56 @@
+name: RC11 realtime relay repair
+on:
+  push:
+    branches: [rc11-delivery-staging]
+    paths: ['.github/workflows/rc11-relay-repair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relay:
+    if: github.ref_name == 'rc11-delivery-staging'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check deployment credential availability
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CF_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Cloudflare deployment credential or account ID is unavailable."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Deploy the existing reviewed relay implementation
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.CF_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          grep -q 'GTFSRealtimeTrainTripUpdates' worker.js
+          npx --yes wrangler@4.59.1 deploy --keep-vars
+      - name: Verify real relay response
+        run: |
+          python3 - <<'PY'
+          import urllib.request,json,base64,time
+          root="https://mrt-relay.dannyiswandyy.workers.dev"
+          headers={"Origin":"https://dannyiswandyy.github.io","User-Agent":"MRT-Release-Check"}
+          def read(path):
+            with urllib.request.urlopen(urllib.request.Request(root+path,headers=headers),timeout=30) as r:
+              assert r.headers.get("Access-Control-Allow-Origin")==headers["Origin"]
+              return r.read()
+          for _ in range(3):
+            if json.loads(read("/health")).get("gtfsrt") is True: break
+            time.sleep(4)
+          else: raise SystemExit("GTFS relay is still unavailable")
+          for kind in ("trips","alerts"):
+            assert base64.b64decode(read("/lta/GTFSRealtime?kind="+kind),validate=True)
+          print("Live realtime feed verified")
+          PY
