@@ -18,5 +18,10 @@ jobs:
             echo "::error::No private Actions read credential configured for production artifact delivery."
             exit 1
           fi
-          gh api repos/sgmrtspotter/mrt-dev-app/actions/runs/47523461885 --jq '{status,conclusion,head_branch}'
+          gh api user --jq '"Token owner: " + .login' || true
+          echo "Checking selected repository access"
+          gh api repos/sgmrtspotter/mrt-dev-app --jq '{full_name,private}' || { echo "::error::Token cannot see the private Dev repository. Check resource owner and selected repository."; exit 1; }
+          echo "Checking Actions read access"
+          gh api repos/sgmrtspotter/mrt-dev-app/actions/runs/47524009368 --jq '{status,conclusion,head_branch}' || { echo "::error::Token can see the repository but cannot read the private workflow. Grant Actions: Read-only."; exit 1; }
+          gh api repos/sgmrtspotter/mrt-dev-app/actions/runs/47524009368/artifacts --jq '.artifacts[] | select(.name=="verified-production-rc11") | {name,expired}'
           echo "Cross-repository read access verified. No assets published."
