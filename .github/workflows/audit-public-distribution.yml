@@ -1,0 +1,34 @@
+name: Audit current public distribution
+on:
+  schedule:
+    - cron: '13 17 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check current release and artifact inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download latest --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release" --pattern mrt-tracker.apk --pattern web-rc11.tar.gz --pattern checksums.sha256 --pattern version.json --pattern source-commit
+          (cd "$RUNNER_TEMP/release" && sha256sum --check --strict checksums.sha256)
+          python3 tools/verify_distribution_assets.py "$RUNNER_TEMP/release/mrt-tracker.apk" "$RUNNER_TEMP/release/web-rc11.tar.gz"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --slurp > "$RUNNER_TEMP/artifacts.json"
+          python3 - <<'PY'
+          import json,os,pathlib
+          pages=json.loads(pathlib.Path(os.environ["RUNNER_TEMP"],"artifacts.json").read_text())
+          forbidden={"mrt-dev-apk","mrt-public-preview-apk","production-rc11-diagnostic-not-for-release"}
+          assert not any(not a["expired"] and a["name"] in forbidden for p in pages for a in p["artifacts"]), "Unexpected private-channel artifact"
+          print("Public artifact inventory passed")
+          PY

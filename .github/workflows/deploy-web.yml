@@ -17,6 +17,9 @@ jobs:
   prepare:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Retrieve and verify release archive and audited timetable concurrently
         env:
           RELEASE_TOKEN: ${{ github.token }}
@@ -27,7 +30,67 @@ jobs:
           (
             export GH_TOKEN="$RELEASE_TOKEN"
             gh release download latest --repo "$GITHUB_REPOSITORY" --pattern web-rc11.tar.gz --pattern checksums.sha256 --pattern version.json
-            grep '  web-rc11.tar.gz$' checksums.sha256 | sha256sum --check --strict
+            grep '  web-rc11.tar.gz
+          import tarfile,pathlib
+          with tarfile.open("web-rc11.tar.gz") as t:
+            t.extractall("_site",filter="data")
+          assert "MRT_WEB_RELEASE=true" in pathlib.Path("_site/index.html").read_text()
+          PY
+          ) &
+          ARCHIVE_PID=$!
+          (
+            export GH_TOKEN="$SNAPSHOT_TOKEN"
+            RUN=$(gh run list --repo sgmrtspotter/mrt-dev-app --workflow monitor-lta-timetable.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$RUN" ]; then
+              gh run download "$RUN" --repo sgmrtspotter/mrt-dev-app --name audited-public-timetable --dir /tmp/mrt-snapshot || echo "::warning::No newer audited snapshot; keep the released timetable."
+            fi
+          ) &
+          SNAPSHOT_PID=$!
+          wait "$ARCHIVE_PID"
+          wait "$SNAPSHOT_PID"
+      - name: Apply latest audited timetable if compatible
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,json
+          p=pathlib.Path("/tmp/mrt-snapshot/lta-timetable.json")
+          dst=pathlib.Path("_site/data/timetable.json")
+          boot=pathlib.Path("_site/data-bootstrap.js")
+          if not p.is_file():
+              print("Retaining verified release timetable")
+              raise SystemExit(0)
+          new=json.loads(p.read_text())
+          old=json.loads(dst.read_text())
+          if not new.get("services") or not set(old.get("lines",{})) <= set(new.get("lines",{})) or new.get("feed",{}).get("built","") < old.get("feed",{}).get("built",""):
+              print("::warning::Snapshot not compatible; keeping released timetable")
+              raise SystemExit(0)
+          prefix="window.MRT_WEB_DATA="
+          raw=boot.read_text()
+          assert raw.startswith(prefix)
+          obj,end=json.JSONDecoder().raw_decode(raw[len(prefix):])
+          content=p.read_text()
+          obj["timetable"]=content
+          dst.write_text(content,encoding="utf-8")
+          boot.write_text(prefix+json.dumps(obj,ensure_ascii=True)+raw[len(prefix)+end:],encoding="utf-8")
+          print("Updated RC11 timetable and bootstrap from audited snapshot")
+          PY
+      - name: Verify final website distribution
+        run: python3 tools/verify_distribution_assets.py _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+ checksums.sha256 | sha256sum --check --strict
+            python3 tools/verify_distribution_assets.py web-rc11.tar.gz
             python3 - <<'PY'
           import tarfile,pathlib
           with tarfile.open("web-rc11.tar.gz") as t:

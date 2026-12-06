@@ -26,5 +26,8 @@ jobs:
           assert p["schema"]==1 and re.fullmatch(r"[0-9]+",p["source_run"]) and re.fullmatch(r"[0-9a-f]{40}",p["source_sha"])
           assert p["release_notes"].strip()
           assert pathlib.Path("tools/render_production_release_notes.py").is_file()
-          assert {p for p in files if p.startswith("tools/")}=={"tools/render_production_release_notes.py"}, "Legacy private build tools must not be published"
+          assert {p for p in files if p.startswith("tools/")}=={"tools/render_production_release_notes.py","tools/verify_distribution_assets.py"}, "Legacy private build tools must not be published"
           PY
+
+      - name: Test distribution archive security guard
+        run: python3 tools/verify_distribution_assets.py --self-test
