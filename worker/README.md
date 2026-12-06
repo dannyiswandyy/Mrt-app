@@ -13,7 +13,7 @@ Cloudflare **secret** and passes on just these:
 | NEA weather (shared, cached) | `/wx/two-hr-forecast` … | api-open.data.gov.sg | – |
 | Ask tab (Claude) | `POST /ai` | api.anthropic.com | `ANTHROPIC_API_KEY` (optional) |
 
-Only the origins in `ALLOWED_ORIGINS` get answers (with CORS); other sites, other addresses and other LTA datasets are refused.
+The origin allowlist is a browser CORS control, not authentication. Non-browser clients can supply an Origin header. The relay uses bounded per-isolate request budgets, strict route and body limits, and refuses upstream redirects carrying credentials. Configure account-level rate limits and budget alerts separately.
 Good replies are kept for 30 s (alerts) to 10 min (news), so many visitors don't mean many requests to LTA.
 
 ## Set it up (about 10 minutes, free)

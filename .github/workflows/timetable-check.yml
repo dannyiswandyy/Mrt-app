@@ -41,3 +41,6 @@ jobs:
           gh release download latest --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/current" --pattern mrt-tracker.apk --pattern web-rc11.tar.gz --pattern checksums.sha256 --pattern version.json --pattern source-commit
           (cd "$RUNNER_TEMP/current" && sha256sum --check --strict checksums.sha256)
           python3 tools/verify_distribution_assets.py "$RUNNER_TEMP/current/mrt-tracker.apk" "$RUNNER_TEMP/current/web-rc11.tar.gz"
+
+      - name: Test data relay security and compatibility
+        run: node --experimental-default-type=module worker/test/mock-test.mjs

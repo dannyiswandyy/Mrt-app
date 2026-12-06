@@ -8,8 +8,8 @@ const calls = [];
 globalThis.fetch = async (u, opt = {}) => {
   const url = String(u), h = new Headers(opt.headers || {});
   calls.push({url, headers: h, body: opt.body, method: opt.method || "GET"});
-  if (url.startsWith("https://datamall2.mytransport.sg/ltaodataservice/GTFSReal")) return new Response(JSON.stringify({value: [{Link: "https://lta-gtfs-rt.s3.ap-southeast-1.amazonaws.com/feed.pb"}]}), {status: 200, headers: {"content-type": "application/json"}});
-  if (url === "https://lta-gtfs-rt.s3.ap-southeast-1.amazonaws.com/feed.pb") return new Response(new Uint8Array([10, 4, 10, 2, 50, 46]), {status: 200, headers: {"content-type": "application/x-protobuf"}});
+  if (url.startsWith("https://datamall2.mytransport.sg/ltaodataservice/GTFSReal")) return new Response(JSON.stringify({value: [{Link: "https://dmprod-datasets.s3.ap-southeast-1.amazonaws.com/feed.pb"}]}), {status: 200, headers: {"content-type": "application/json"}});
+  if (url === "https://dmprod-datasets.s3.ap-southeast-1.amazonaws.com/feed.pb") return new Response(new Uint8Array([10, 4, 10, 2, 50, 46]), {status: 200, headers: {"content-type": "application/x-protobuf"}});
   if (url.startsWith("https://datamall2.mytransport.sg/")) return new Response(JSON.stringify({value: {Status: 1, AffectedSegments: [], Message: []}, key: h.get("AccountKey")}), {status: 200, headers: {"content-type": "application/json"}});
   if (url.startsWith("https://api-open.data.gov.sg/")) return new Response('{"code":0,"data":{}}', {status: 200});
   if (url.startsWith("https://news.google.com/")) return new Response("<rss><channel><item><title>MRT news</title></item></channel></rss>", {status: 200, headers: {"content-type": "application/rss+xml"}});
@@ -62,14 +62,22 @@ assert.equal(y.video, "SxzLPHGBkIc"); assert.equal(y.live, true); assert.equal(y
 r = await req("/yt?handle=@someoneelse"); assert.equal(r.status, 400); ok("yt: other channels refused");
 
 calls.length = 0;
-r = await req("/ai", {method: "POST", body: JSON.stringify({model: "expensive", max_tokens: 99999, stream: true, messages: [{role: "user", content: "hi"}]})});
+r = await req("/ai", {method: "POST", body: JSON.stringify({model: "expensive", max_tokens: 99999, stream: true, tools:[{name:"unexpected"}], messages: [{role: "user", content: "hi"}]})});
 assert.equal(r.status, 200); const sent = JSON.parse(calls[0].body);
-assert.equal(sent.model, "claude-haiku-5-5"); assert.equal(sent.max_tokens, 1024); assert.equal(sent.stream, undefined); assert.equal(calls[0].headers.get("x-api-key"), "TEST-AI-KEY"); ok("ai: model fixed, answer capped, no streaming, key added");
+assert.equal(sent.model, "claude-haiku-5-5"); assert.equal(sent.max_tokens, 1024); assert.equal(sent.stream, undefined); assert.equal(sent.tools, undefined); assert.equal(calls[0].headers.get("x-api-key"), "TEST-AI-KEY"); ok("ai: model fixed, answer capped, no streaming, key added");
 r = await req("/ai", {method: "POST", body: "not json"}); assert.equal(r.status, 400); ok("ai: bad request refused");
-r = await req("/ai", {method: "POST", body: JSON.stringify({messages: []})}); r = await req("/ai", {method: "POST", body: JSON.stringify({messages: []})}); assert.equal(r.status, 429); ok("ai: per-visitor limit");
+r = await req("/ai", {method: "POST", body: JSON.stringify({messages: []})}); assert.equal(r.status,400); r = await req("/ai", {method: "POST", body: JSON.stringify({messages: []})}); assert.equal(r.status, 429); assert.ok(r.headers.get("retry-after")); ok("ai: per-visitor limit");
 r = await worker.fetch(new Request("https://x/ai", {method: "POST", headers: {Origin: ORIGIN}, body: "{}"}), {ALLOWED_ORIGINS: ORIGIN}, {}); assert.equal(r.status, 503); ok("ai off without ANTHROPIC_API_KEY");
 r = await req("/anything"); assert.equal(r.status, 404); ok("unknown path → 404");
 
 globalThis.fetch = async () => { throw new Error("down"); };
 r = await req("/lta/PCDRealTime?TrainLine=TEL"); assert.equal(r.status, 502); assert.equal(r.headers.get("Access-Control-Allow-Origin"), ORIGIN); ok("upstream down → 502 with CORS");
+r = await req("/health", {method:"PUT"}); assert.equal(r.status,405); ok("unexpected methods rejected");
+r = await req("/news?q="+"x".repeat(4200)); assert.equal(r.status,414); ok("oversized URL rejected");
+const other = {"CF-Connecting-IP":"192.0.2.4"};
+r = await req("/ai", {method:"POST",headers:other,body:"x".repeat(200001)}); assert.equal(r.status,413); ok("oversized streamed AI body rejected");
+r = await req("/ai", {method:"POST",headers:other,body:JSON.stringify({messages:[{role:"user",content:[{type:"image",source:{}}]}]})}); assert.equal(r.status,400); ok("unsupported AI content rejected");
+const budget = {"CF-Connecting-IP":"192.0.2.5"};
+for(let i=0;i<120;i++) assert.equal((await req("/health",{headers:budget})).status,200);
+r = await req("/health",{headers:budget}); assert.equal(r.status,429); ok("relay per-IP limit");
 console.log(`\n${n} checks passed`);

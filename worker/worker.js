@@ -44,8 +44,13 @@ export default {
       return allowed ? new Response(null, {status: 204, headers: cors(origin, {"Access-Control-Max-Age": "86400"})})
                      : new Response(null, {status: 403});
     }
-    // only the website (a browser sends its Origin); anything else is turned away
+    // CORS restricts browsers, not non-browser clients. Apply bounded abuse controls too.
     if (!allowed) return text(403, "This relay only serves the MRT Spotter website.", "");
+    if (request.url.length > 4096) return withCors(text(414, "Request URL too long."), origin);
+    if (request.method !== "GET" && request.method !== "POST") return withCors(text(405, "Method not allowed."), origin);
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    if (limitExceeded("relay:" + ip, 120, 60000) || limitExceeded("relay-global", 6000, 60000))
+      return withCors(rateLimited(60), origin);
     try {
       const res = await route(request, env, ctx);
       return withCors(res, origin);
@@ -117,7 +122,10 @@ async function route(request, env, ctx) {
   }
   if (request.method === "POST" && path === "/ai") {
     if (!env.ANTHROPIC_API_KEY) return text(503, "The Ask tab's Claude isn't set up on the relay.");
-    if (tooMany(request.headers.get("CF-Connecting-IP") || "?", Number(env.AI_PER_HOUR) || 30)) return text(429, "Too many questions for now. Try again later.");
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const limit = Math.max(1, Math.min(30, Math.floor(Number(env.AI_PER_HOUR) || 30)));
+    if (limitExceeded("ai:" + ip, limit, 3600000) || limitExceeded("ai-global", 300, 3600000))
+      return rateLimited(3600);
     return askAi(request, env);
   }
   return text(404, "Not found.");
@@ -163,8 +171,11 @@ async function upstream(u, headers, ttl) {
   let status, body, type;
   if (hit && hit.until > now) ({status, body, type} = hit);
   else {
-    const r = await fetch(u, {headers: {"User-Agent": UA, ...headers}, cf: {cacheTtlByStatus: {"200-299": ttl, "400-599": 0}, cacheEverything: true}});
-    status = r.status; body = await r.text(); type = r.headers.get("content-type") || "text/plain";
+    const r = await fetch(u, {headers: {"User-Agent": UA, ...headers}, redirect: "manual", signal: AbortSignal.timeout(12000), cf: {cacheTtlByStatus: {"200-299": ttl, "400-599": 0}, cacheEverything: true}});
+    status = r.status;
+    if (status !== 200) return text(502, "Upstream unavailable.");
+    body = new TextDecoder().decode(await boundedBody(r, 8 * 1024 * 1024));
+    type = r.headers.get("content-type") || "text/plain";
     if (status === 200) { if (memo.size > 200) memo.clear(); memo.set(u, {status, body, type, until: now + ttl * 1000}); }
   }
   return new Response(body, {status, headers: {"content-type": type, "cache-control": `public, max-age=${Math.min(ttl, 60)}`}});
@@ -190,13 +201,13 @@ async function upstreamGtfsRt(ep, key, ttl) {
     return new Response(hit.body, {status: hit.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": `public, max-age=${Math.min(ttl, 45)}`}});
   }
   let r;
-  try { r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json"}}); }
+  try { r = await fetch(LTA + ep, {headers: {"User-Agent": UA, AccountKey: key, accept: "application/json"}, redirect: "manual", signal: AbortSignal.timeout(12000)}); }
   catch (_) { return text(502, "GTFS-Realtime LTA metadata request failed."); }
   if (r.status !== 200) return new Response("", {status: r.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
   const ctype = (r.headers.get("content-type") || "").toLowerCase();
   let bytes;
   if (ctype.includes("json")) {
-    let data; try { data = await r.json(); } catch (_) { return text(502, "GTFS-Realtime metadata JSON invalid."); }
+    let data; try { data = JSON.parse(new TextDecoder().decode(await boundedBody(r, 256 * 1024))); } catch (_) { return text(502, "GTFS-Realtime metadata JSON invalid."); }
     const item = Array.isArray(data?.value) ? data.value[0] : (data?.value && typeof data.value === "object" ? data.value : data);
     const rawLink = item?.link ?? item?.Link;
     const link = typeof rawLink === "string" ? rawLink.trim() : "";
@@ -207,7 +218,7 @@ async function upstreamGtfsRt(ep, key, ttl) {
       let next = link;
       for (let hop = 0; hop <= 2; hop++) {
         if (!isSafeGtfsLink(next)) return text(502, "Unexpected GTFS-Realtime redirect host.");
-        pbRes = await fetch(next, {headers: {"User-Agent": UA}, redirect: "manual"});
+        pbRes = await fetch(next, {headers: {"User-Agent": UA}, redirect: "manual", signal: AbortSignal.timeout(12000)});
         if (![301,302,303,307,308].includes(pbRes.status)) break;
         const location = pbRes.headers.get("location");
         if (!location || hop === 2) return text(502, "GTFS-Realtime download redirect failed.");
@@ -215,11 +226,11 @@ async function upstreamGtfsRt(ep, key, ttl) {
       }
     } catch (_) { return text(502, "GTFS-Realtime signed download request failed."); }
     if (pbRes.status !== 200) return new Response("", {status: pbRes.status, headers: {"content-type": "text/plain; charset=utf-8", "cache-control": "no-store"}});
-    let buf; try { buf = await pbRes.arrayBuffer(); } catch (_) { return text(502, "GTFS-Realtime signed download body failed."); }
+    let buf; try { buf = await boundedBody(pbRes, 8 * 1024 * 1024); } catch (_) { return text(502, "GTFS-Realtime signed download body failed."); }
     if (buf.byteLength > 8 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
     bytes = new Uint8Array(buf);
   } else {
-    const buf = await r.arrayBuffer();
+    const buf = await boundedBody(r, 5 * 1024 * 1024);
     if (buf.byteLength > 5 * 1024 * 1024) return text(502, "GTFS-Realtime feed too large.");
     bytes = new Uint8Array(buf);
   }
@@ -259,26 +270,71 @@ async function liveLookup(handle) {
   return out;
 }
 
-/* A rough limit on Ask questions per visitor per hour (per Cloudflare server, so it's a brake, not a wall). */
-const asked = new Map();
-function tooMany(ip, perHour) {
-  const now = Date.now(), list = (asked.get(ip) || []).filter(t => now - t < 3600e3);
-  if (list.length >= perHour) { asked.set(ip, list); return true; }
-  list.push(now); asked.set(ip, list);
-  if (asked.size > 5000) asked.clear();
+/* Per-isolate, bounded fixed-window limits. Not distributed authentication or a hard account-wide quota. */
+const limits = new Map();
+function limitExceeded(key, max, windowMs) {
+  const now = Date.now();
+  let entry = limits.get(key);
+  if (entry && entry.until <= now) { limits.delete(key); entry = undefined; }
+  if (!entry) {
+    if (limits.size >= 10000) {
+      for (const [k,v] of limits) if (v.until <= now) limits.delete(k);
+      if (limits.size >= 10000) return true;
+    }
+    entry = {count: 0, until: now + windowMs};
+    limits.set(key, entry);
+  }
+  if (entry.count >= max) return true;
+  entry.count++;
   return false;
 }
-
-/* The same rules as the Android app's askAi: its own model, answers capped, no streaming, size limited. */
+function rateLimited(seconds) {
+  return new Response("Too many requests. Try again later.", {status:429, headers:{"content-type":"text/plain; charset=utf-8","retry-after":String(seconds),"cache-control":"no-store"}});
+}
+async function boundedBody(message, max) {
+  const declared = Number(message.headers.get("content-length") || 0);
+  if (declared > max) throw new RangeError("Body too large");
+  if (!message.body) return new Uint8Array();
+  const reader = message.body.getReader(), parts = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) { await reader.cancel(); throw new RangeError("Body too large"); }
+      parts.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part,offset); offset += part.byteLength; }
+  return out;
+}
+function textContent(value) {
+  if (typeof value === "string") return value.length <= 30000;
+  return Array.isArray(value) && value.length > 0 && value.length <= 20 &&
+    value.every(b => b && b.type === "text" && typeof b.text === "string" && b.text.length <= 30000);
+}
+function cleanContent(value) {
+  return typeof value === "string" ? value : value.map(b=>({type:"text",text:b.text}));
+}
 async function askAi(request, env) {
-  const body = await request.text();
-  if (body.length > 200000) return text(413, "Request too large.");
-  let req; try { req = JSON.parse(body); } catch (e) { return text(400, "Bad request."); }
-  if (!req || typeof req !== "object" || !Array.isArray(req.messages)) return text(400, "Bad request.");
-  req.model = env.AI_MODEL || AI_MODEL;
-  req.max_tokens = Math.max(1, Math.min(Number(req.max_tokens) || 800, 1024));
-  delete req.stream;
-  const r = await fetch(AI_URL, {method: "POST", headers: {"content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"},
-    body: JSON.stringify(req)});
-  return new Response(await r.text(), {status: r.status, headers: {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}});
+  let body;
+  try { body = new TextDecoder().decode(await boundedBody(request, 200000)); }
+  catch (_) { return text(413, "Request too large."); }
+  let req; try { req = JSON.parse(body); } catch (_) { return text(400, "Bad request."); }
+  if (!req || typeof req !== "object" || !Array.isArray(req.messages) || !req.messages.length || req.messages.length > 40 ||
+      !req.messages.every(m => m && ["user","assistant"].includes(m.role) && textContent(m.content)) ||
+      (req.system != null && !textContent(req.system))) return text(400, "Bad request.");
+  const payload = {
+    model: env.AI_MODEL || AI_MODEL,
+    max_tokens: Math.max(1, Math.min(Math.floor(Number(req.max_tokens) || 800), 1024)),
+    messages: req.messages.map(m => ({role:m.role,content:cleanContent(m.content)}))
+  };
+  if (req.system != null) payload.system = cleanContent(req.system);
+  if (typeof req.temperature === "number" && Number.isFinite(req.temperature)) payload.temperature = Math.max(0,Math.min(1,req.temperature));
+  const r = await fetch(AI_URL, {method: "POST", redirect:"manual", signal:AbortSignal.timeout(30000), headers: {"content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"}, body: JSON.stringify(payload)});
+  if (r.status !== 200) return text(r.status === 429 ? 429 : 502, "AI service unavailable.");
+  return new Response(await boundedBody(r, 1024 * 1024), {status: 200, headers: {"content-type": "application/json; charset=utf-8", "cache-control": "no-store"}});
 }
