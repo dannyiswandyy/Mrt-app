@@ -1,0 +1,13 @@
+name: Legacy public map generation (retired)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retired:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Private production pipeline required
+        run: |
+          echo "::error::Map generation runs in the private production pipeline; public Pages consumes the verified release archive."
+          exit 1

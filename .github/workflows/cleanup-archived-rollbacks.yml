@@ -1,0 +1,41 @@
+name: Remove archived public rollback entries
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-archived-rollbacks.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify private archive before deleting duplicate releases
+        env:
+          GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api repos/sgmrtspotter/mrt-dev-app/actions/runs/47532369832 > /tmp/archive-run.json
+          python3 -c 'import json;j=json.load(open("/tmp/archive-run.json"));assert j["conclusion"]=="success" and j["head_sha"]=="c2c58851f84cd7be63f232b5c931a1a978595684"'
+          gh run download 47532369832 --repo sgmrtspotter/mrt-dev-app --name archived-public-rollbacks-20261205 --dir /tmp/rollback
+          (cd /tmp/rollback && sha256sum -c checksums.sha256)
+      - name: Remove only two archived backup releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > /tmp/before.json
+          python3 -c 'import json;j=json.load(open("/tmp/before.json"));assert j["tagName"]=="latest" and not j["isDraft"] and {"mrt-tracker.apk","version.json"}<={a["name"] for a in j["assets"]}'
+          for tag in rollback-pre-rc11-483364 rollback-pre-rc11-487537; do
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            fi
+          done
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > /tmp/after.json
+          diff /tmp/before.json /tmp/after.json
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease > /tmp/releases.json
+          python3 -c 'import json;r=json.load(open("/tmp/releases.json"));assert [x["tagName"] for x in r if not x["isDraft"]]==["latest"],r;print("Exactly one public release remains: latest")'

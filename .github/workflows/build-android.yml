@@ -1,0 +1,13 @@
+name: Legacy public Android builder (retired)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retired:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Private production pipeline required
+        run: |
+          echo "::error::Build and sign Android in the private production repository, then promote the verified release."
+          exit 1

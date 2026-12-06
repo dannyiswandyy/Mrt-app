@@ -1,0 +1,92 @@
+name: Sanitize public distribution and obsolete artifacts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sanitize-distribution.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  sanitize:
+    if: github.repository == 'dannyiswandyy/Mrt-app' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Verify release assets and clean tracked tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git ls-files > "$RUNNER_TEMP/tracked"
+          python3 - <<'PY'
+          import os,pathlib
+          paths=pathlib.Path(os.environ["RUNNER_TEMP"],"tracked").read_text().splitlines()
+          assert not any(p.startswith(("public/assets/aistudio/","web/","signing/","android/")) or p.endswith((".html",".jks",".keystore",".apk",".aab",".map")) for p in paths)
+          assert {p for p in paths if p.startswith("data/")} <= {"data/osm-buildings.json"}, "Unexpected public dataset"
+          forbidden={"agency.txt","calendar.txt","calendar_dates.txt","feed_info.txt","routes.txt","stop_times.txt","stops.txt","trips.txt","timetable.json","lta-timetable.json"}
+          assert not any(pathlib.PurePosixPath(p).name.lower() in forbidden for p in paths), "Unexpected timetable file"
+          PY
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,name,isDraft,assets > "$RUNNER_TEMP/release-before.json"
+          gh release download latest --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/current-release" --pattern mrt-tracker.apk --pattern version.json --pattern checksums.sha256 --pattern source-commit --pattern web-rc11.tar.gz
+          (cd "$RUNNER_TEMP/current-release" && sha256sum --check --strict checksums.sha256)
+          git ls-remote --refs origin 'refs/heads/*' 'refs/tags/*' > "$RUNNER_TEMP/refs"
+          python3 - <<'PY'
+          import os,pathlib
+          refs={r:s for s,r in (l.split() for l in pathlib.Path(os.environ["RUNNER_TEMP"],"refs").read_text().splitlines())}
+          assert set(refs)=={"refs/heads/main","refs/tags/latest"}
+          assert refs["refs/heads/main"]==os.environ["GITHUB_SHA"]
+          PY
+      - name: Remove obsolete build artifacts while preserving active delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --slurp > "$RUNNER_TEMP/artifacts.json"
+          python3 - <<'PY'
+          import os,pathlib,json,subprocess
+          d=pathlib.Path(os.environ["RUNNER_TEMP"])
+          artifacts=[a for p in json.loads((d/"artifacts.json").read_text()) for a in p["artifacts"] if not a["expired"]]
+          # Preserve current verified delivery and most recent Pages artifacts.
+          # Never touch private backups, release assets or unknown artifact types.
+          keep_run=47619643329
+          newest_pages=sorted((a for a in artifacts if a["name"]=="github-pages"),key=lambda a:a["created_at"],reverse=True)[:3]
+          keep_ids={a["id"] for a in newest_pages}
+          remove=[]
+          for a in artifacts:
+              run=a.get("workflow_run") or {}
+              # Private-channel artifacts are never eligible for retention on this public repo.
+              if a["name"] in {"mrt-dev-apk","mrt-public-preview-apk","production-rc11-diagnostic-not-for-release"}:
+                  remove.append(a)
+                  continue
+              if a["id"] in keep_ids or run.get("id")==keep_run:continue
+              if a["name"] in {"mrt-tracker-apk","public-release-metadata","rc11-validated-delivery","github-pages"}:
+                  remove.append(a)
+          for a in remove:
+              subprocess.run(["gh","api","--method","DELETE",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{a['id']}"],check=True)
+          remaining=json.loads(subprocess.check_output(["gh","api","--paginate",f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts?per_page=100","--slurp"],text=True))
+          assert not any(not a["expired"] and a["name"] in {"mrt-dev-apk","mrt-public-preview-apk","production-rc11-diagnostic-not-for-release"} for p in remaining for a in p["artifacts"]), "Private-channel artifacts remain"
+          print("Removed obsolete public artifacts:",len(remove),"; retained current delivery and three latest Pages artifacts.")
+          PY
+      - name: Replace reachable public history with sanitized root
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "MRT Spotter distribution"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          tree=$(git rev-parse HEAD^{tree})
+          clean=$(printf '%s\n' "MRT Spotter sanitized distribution" | git commit-tree "$tree")
+          test "$(git rev-list --count "$clean")" = 1
+          read -r main tag < <(python3 -c 'import os,pathlib; r={k:s for s,k in (l.split() for l in pathlib.Path(os.environ["RUNNER_TEMP"],"refs").read_text().splitlines())}; print(r["refs/heads/main"],r["refs/tags/latest"])')
+          git push --atomic "--force-with-lease=refs/heads/main:$main" "--force-with-lease=refs/tags/latest:$tag" origin "$clean:refs/heads/main" "$clean:refs/tags/latest"
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,name,isDraft,assets > "$RUNNER_TEMP/release-after.json"
+          cmp "$RUNNER_TEMP/release-before.json" "$RUNNER_TEMP/release-after.json"
+          echo "Sanitized root published; existing release assets unchanged. GitHub-hosted historical object purge remains an owner/support task."

@@ -1,0 +1,134 @@
+name: Deliver verified RC11 production assets
+on:
+  push:
+    branches: [main]
+    paths: ['release/production-request.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require verified private production build
+        env:
+          GH_TOKEN: ${{ secrets.RC11_PRIVATE_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GH_TOKEN"
+          SOURCE_RUN=$(python3 -c 'import json;print(json.load(open("release/production-request.json"))["source_run"])')
+          SOURCE_SHA=$(python3 -c 'import json;print(json.load(open("release/production-request.json"))["source_sha"])')
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          export SOURCE_SHA
+          # The authorized production hotfix is queued now; never publish until its build finishes successfully.
+          for attempt in $(seq 1 90); do
+            gh api "repos/sgmrtspotter/mrt-dev-app/actions/runs/$SOURCE_RUN" > /tmp/source-run.json
+            STATUS=$(python3 -c 'import json;print(json.load(open("/tmp/source-run.json"))["status"])')
+            [ "$STATUS" != completed ] || break
+            sleep 10
+          done
+          python3 - <<'PY'
+          import json,os
+          j=json.load(open('/tmp/source-run.json'))
+          assert j['head_sha']==os.environ['SOURCE_SHA']
+          assert j["head_branch"]=="production-rc11-candidate"
+          assert j["status"]=="completed" and j["conclusion"]=="success" and j["name"]=="Production RC11 release candidate"
+          open('/tmp/source-sha','w').write(j["head_sha"]+"\n")
+          PY
+          mkdir -p release
+          # Download independent artifacts together, but both must succeed before validation.
+          gh run download "$SOURCE_RUN" --repo sgmrtspotter/mrt-dev-app --name verified-production-rc11 --dir release &
+          CANDIDATE_PID=$!
+          curl --fail --silent --show-error --location --retry 2 https://github.com/dannyiswandyy/Mrt-app/releases/latest/download/mrt-tracker.apk -o /tmp/prior.apk &
+          PRIOR_PID=$!
+          wait "$CANDIDATE_PID"
+          wait "$PRIOR_PID"
+          diff /tmp/source-sha release/source-commit
+          (cd release && sha256sum --check --strict checksums.sha256)
+          python3 tools/render_production_release_notes.py release
+      - name: Verify compatibility and safely extract website
+        run: |
+          set -euo pipefail
+          test -s /tmp/prior.apk
+          S="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          "$S" verify --print-certs /tmp/prior.apk > /tmp/prior-cert
+          "$S" verify --print-certs release/mrt-tracker.apk > /tmp/new-cert
+          diff <(grep 'certificate SHA-256 digest:' /tmp/prior-cert) <(grep 'certificate SHA-256 digest:' /tmp/new-cert)
+          "$AAPT" dump badging release/mrt-tracker.apk > /tmp/new-package
+          "$AAPT" dump badging /tmp/prior.apk > /tmp/old-package
+          python3 - <<'PY'
+          import json,re,tarfile,pathlib,zipfile
+          v=json.load(open("release/version.json"))
+          def package(p):
+            s=open(p).read()
+            return re.search(r"name='([^']+)'",s)[1],int(re.search(r"versionCode='(\d+)'",s)[1])
+          old,oldv=package('/tmp/old-package')
+          new,newv=package('/tmp/new-package')
+          assert old==new=='sg.mrttracker.app' and newv>oldv and v["versionCode"]==newv and v["buildComplete"] is True
+          with zipfile.ZipFile("release/mrt-tracker.apk") as z:
+            page=z.read("assets/index.html")
+            assert b'MRT_NATIVE_RELEASE=true' in page and b'MRT_DEV_FEATURES=false' in page
+            changelog=z.read("assets/changelog.js")
+          with tarfile.open("release/web-rc11.tar.gz") as t:
+            t.extractall("_site",filter="data")
+          assert pathlib.Path("_site/changelog.js").read_bytes()==changelog
+          assert v["versionName"].encode() in changelog
+          page=pathlib.Path("_site/index.html").read_text()
+          assert 'mrt-web-release' in page and 'MRT_WEB_RELEASE=true' in page and 'MRT_DEV_FEATURES=false' in page
+          assert 'Native Public Preview required' not in page
+          assert not any(p.suffix=='.part' for p in pathlib.Path("_site").rglob('*'))
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc11-validated-delivery
+          compression-level: 0
+          path: release/
+          retention-days: 3
+          if-no-files-found: error
+  deploy:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+  publish:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rc11-validated-delivery
+          path: release
+      - name: Publish verified APK and web archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check --strict checksums.sha256
+          VN=$(python3 -c 'import json;print(json.load(open("version.json"))["versionName"])')
+          gh release upload latest mrt-tracker.apk web-rc11.tar.gz checksums.sha256 source-commit --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload latest version.json --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit latest --title "MRT Spotter $VN" --notes-file public-release-notes.md --draft=false --latest --repo "$GITHUB_REPOSITORY"
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json assets,isDraft > /tmp/released.json
+          python3 -c 'import json; d=json.load(open("/tmp/released.json")); assert not d["isDraft"] and {"mrt-tracker.apk","version.json","web-rc11.tar.gz","checksums.sha256","source-commit"} <= {a["name"] for a in d["assets"]}'

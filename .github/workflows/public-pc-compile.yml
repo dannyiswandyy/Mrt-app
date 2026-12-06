@@ -1,0 +1,13 @@
+name: Legacy public PC compiler (retired)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retired:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Private production pipeline required
+        run: |
+          echo "::error::Public source compilation is retired. Use the private production build pipeline."
+          exit 1

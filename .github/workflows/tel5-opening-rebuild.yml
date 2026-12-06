@@ -1,0 +1,25 @@
+name: TEL5 / DTL3e opening-week website refresh
+on:
+  schedule:
+    - cron: '21 22 24-26 12 *'
+    - cron: '21 4 26 12 *'
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Request audited production website refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          day=$(TZ=Asia/Singapore date +%F)
+          case "$day" in
+            2026-12-25|2026-12-26|2026-12-27)
+              gh workflow run deploy-web.yml --repo "$GITHUB_REPOSITORY" --ref main
+              ;;
+            *) echo "Outside opening window" ;;
+          esac

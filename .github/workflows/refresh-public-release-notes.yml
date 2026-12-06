@@ -1,0 +1,40 @@
+name: Refresh existing public release notes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh-public-release-notes.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release and refresh description only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/released
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,name,publishedAt,assets > /tmp/release-before.json
+          gh release download latest --repo "$GITHUB_REPOSITORY" --dir /tmp/released --pattern mrt-tracker.apk --pattern version.json --pattern checksums.sha256
+          (cd /tmp/released && grep -E '  (mrt-tracker.apk|version.json)$' checksums.sha256 | sha256sum --check --strict)
+          python3 tools/render_production_release_notes.py /tmp/released
+          VN=$(python3 -c 'import json;print(json.load(open("/tmp/released/version.json"))["versionName"])')
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --title "MRT Spotter $VN" --notes-file /tmp/released/public-release-notes.md --latest
+          gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName,name,publishedAt,assets,body > /tmp/release-after.json
+          python3 - <<'PY'
+          import json
+          a=json.load(open("/tmp/release-before.json"))
+          b=json.load(open("/tmp/release-after.json"))
+          assert a["assets"]==b["assets"] and a["tagName"]==b["tagName"]=="latest"
+          assert "Updated:" in b["body"] and "What's new in" in b["body"]
+          print("Release:",b["name"],"; original publication:",b["publishedAt"],"; assets unchanged")
+          PY
