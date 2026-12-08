@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_run": "47619599505",
-  "source_sha": "4137dec14d8a5c5d899fb3a7d34091497500bd44",
-  "release_notes": "Production Android security update: use the existing server-side data relay and audited packed timetable instead of embedding private API credentials. Offline timetable fallback, community history, custom HTML UI and existing signing identity are retained."
+  "source_run": "48030633813",
+  "source_sha": "25b447e91ebe04f4f18b39aec5215e153933e1d2",
+  "release_notes": "Community spotting: newer trainset sightings now replace earlier assignments to the same TRN. Genuine conflicting reports remain marked, earlier sightings remain in history, and existing app data and signing identity are preserved."
 }
