@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source_run": "48030633813",
-  "source_sha": "25b447e91ebe04f4f18b39aec5215e153933e1d2",
-  "release_notes": "Community spotting: newer trainset sightings now replace earlier assignments to the same TRN. Genuine conflicting reports remain marked, earlier sightings remain in history, and existing app data and signing identity are preserved."
+  "source_run": "48527422378",
+  "source_sha": "b6645c8ce080da0a841d06826c1cce8e4fff5345",
+  "release_notes": "Major MRT Spotter update: redesigned Home and Settings, expandable map tools and fullscreen, improved timetable-based train movement and arrival/departure validation, crowd feed recovery, community spotting and fleet tools, Rail History through the 2040s with future network atlas, On this day on Home, updated nine-step Quick Guide, responsive layouts and station/train drawer fixes. Existing sightings and settings retained; Android and web share the approved interface."
 }
