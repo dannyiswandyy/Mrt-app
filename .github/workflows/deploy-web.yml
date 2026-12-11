@@ -2,6 +2,9 @@
 # Hourly refresh uses the current public archive and an audited private GTFS snapshot.
 name: Refresh MRT Spotter production website
 on:
+  push:
+    branches: [main]
+    paths: ['google3dac937d165ad6b0.html', '.github/workflows/deploy-web.yml']
   schedule:
     - cron: '37 * * * *'
     - cron: '7,22,52 * 5,6,25,26 12 *'
@@ -76,6 +79,11 @@ jobs:
           boot.write_text(prefix+json.dumps(obj,ensure_ascii=True)+raw[len(prefix)+end:],encoding="utf-8")
           print("Updated RC11 timetable and bootstrap from audited snapshot")
           PY
+      - name: Preserve Google Search Console ownership verification
+        run: |
+          set -euo pipefail
+          install -m 0644 google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
+          cmp google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
       - name: Verify final website distribution
         run: python3 tools/verify_distribution_assets.py _site
       - uses: actions/configure-pages@v5

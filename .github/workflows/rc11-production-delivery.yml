@@ -92,6 +92,13 @@ jobs:
           assert 'Native Public Preview required' not in page
           assert not any(p.suffix=='.part' for p in pathlib.Path("_site").rglob('*'))
           PY
+      - name: Preserve Google Search Console ownership verification
+        run: |
+          set -euo pipefail
+          install -m 0644 google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
+          cmp google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
+      - name: Verify final website distribution
+        run: python3 tools/verify_distribution_assets.py _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:
