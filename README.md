@@ -14,7 +14,11 @@ MRT Spotter is an independent, fan-made rail companion for **train enthusiasts**
 [![Download for Android](https://img.shields.io/badge/DOWNLOAD%20ANDROID%20APK-00A650?style=for-the-badge&logo=android&logoColor=white)](https://github.com/dannyiswandyy/Mrt-app/releases/latest)
 [![Latest Release](https://img.shields.io/badge/VIEW%20LATEST%20RELEASE-263448?style=for-the-badge&logo=github&logoColor=white)](https://github.com/dannyiswandyy/Mrt-app/releases/tag/latest)
 
-**Singapore MRT • LRT • Train runs • Spotting • Journey planning**
+**Singapore MRT • LRT • Community spotting • Railway history • Journey planning**
+
+**Current public release: [2026.12.10-1845](https://github.com/dannyiswandyy/Mrt-app/releases/tag/latest)** · 10 December 2026 (SGT)
+
+Developed by **Singapore Trains Productions** · Established 5 November 2026
 
 </div>
 
@@ -28,18 +32,33 @@ MRT Spotter is an independent, fan-made rail companion for **train enthusiasts**
 
 ---
 
+## 🆕 What's new — December 2026
+
+The latest public update brings a redesigned rail enthusiast experience to Android and the web.
+
+| Area | Latest improvements |
+|:---|:---|
+| **Home & Settings** | Redesigned navigation, searchable tools, favourites and a nine-step Quick Guide. |
+| **Interactive railway map** | Expandable map controls, immersive fullscreen, improved filters and responsive station and train information. |
+| **Train movement** | Improved timetable-based modelling, exact published arrival/departure boundaries and prediction validation. |
+| **Community spotting** | Shared trainset assignments, improved offline submission handling and a searchable history with Singapore timestamps. |
+| **Rail history** | Expanded historical content through the 2040s, future network atlas and On this day on Home. |
+| **Reliability** | Improved crowd-feed recovery and preservation of existing sightings and settings. |
+
+[Read the complete public changelog →](https://github.com/dannyiswandyy/Mrt-app/releases/tag/latest)
+
 ## 🚆 Why MRT Spotter?
 
 Most journey apps tell you *when* your train should arrive. **MRT Spotter explores the service behind that arrival:** scheduled train slots, where a run goes next, short trips and turnbacks, how trains move across the network, and the information that makes train spotting more interesting.
 
 | 🗺️ **Explore the network** | 🔢 **Follow train runs** | 📷 **Make every sighting count** |
 |:---|:---|:---|
-| Navigate Singapore's MRT/LRT network in interactive **2D and 3D**, with each line's trains, stations, interchange codes and nearby buildings (simple 3D blocks in the 3D view) where data is available. | Open train journeys, view scheduled slot/run numbers, inspect trip sequences and check short workings, turnbacks and late-night duties. | Log **Spotted** or **Rode** from a train sheet, keep a record of sightings and see your own sighting markers on the maps for the service day. |
+| Navigate Singapore's MRT/LRT network in interactive **2D and 3D**, with each line's trains, stations, interchange codes and nearby buildings (simple 3D blocks in the 3D view) where data is available. | Open train journeys, view scheduled slot/run numbers, inspect trip sequences and check short workings, turnbacks and late-night duties. | Log **Spotted** or **Rode** from a train sheet, identify trainsets, revisit personal sightings and explore community reports. |
 
 ## 🔎 Built for Singapore rail enthusiasts
 
 ### 🚉 Line Board & train journeys
-See more than an arrival countdown. Explore a line's train information, station stops, directions, next departures and first/last services. Open a train's journey to look at its scheduled movements and remaining trips, including services that terminate short of the line's end.
+The **Line Board** is the feature that started MRT Spotter on 5 November 2026: a vertical railway diagram with moving trains in two directions. Today it combines station codes, arrival and departure estimates, rolling-stock information and train-run details. Open a train's journey to inspect scheduled movements, remaining trips, short workings and first/last services.
 
 ### 📋 Spotter Planner
 Choose a **line, station, date and time window** to find scheduled train movements. Depending on the available timetable data, the planner can show slot numbers, direction, terminal station, platform, first/last and short-trip indicators, and when a run is due back at the station. For curious spotters, GTFS trip identifiers are available too.
@@ -48,10 +67,16 @@ Choose a **line, station, date and time window** to find scheduled train movemen
 Explore how scheduled trips are linked together into train duties and get context around service patterns, rotations and disruptions. The app distinguishes timetable evidence and inferences; it does **not** treat a run number as proof of a particular physical trainset.
 
 ### 📝 Train spotting & rolling stock
-Record sightings, revisit your log and explore rolling-stock information and photographs where available. Trainset-related information derived from logged sightings is evidence-based and may be incomplete.
+Record sightings, revisit your personal log and explore the **Fleet Dex** and rolling-stock references. Community spotting shares trainset assignments for scheduled runs without requiring an in-app account. Newer reports can replace earlier assignments, while genuine conflicts remain marked.
+
+### 🤝 Community Spotting History
+Browse past trainset and TRN reports with exact Singapore timestamps. Filter by date, line, trainset and model, load older reports and revisit cached history offline. Historical reports remain separate from current assignments; control participation in permanent public history through Community privacy. Reports are user observations, not independently verified train locations.
 
 ### 🌍 Your railway, on a map
-Switch between **2D and 3D views**, search for stations, open station information cards and follow the map's direction-of-travel arrows. Building outlines and heights and track geometry are packed from OpenStreetMap during the build and may vary with data availability.
+Explore the geographic railway map in **2D and supported 3D views**, including satellite imagery where available. Search by station or TRN, open station and train details, use expandable map controls and enter fullscreen for a more immersive view. Map geometry, imagery and building detail depend on available data and device capabilities.
+
+### 🕰️ Rail History & Explorer
+Discover Singapore's railway development, historical rolling stock and future network plans through the 2040s. Historical replay and the future network atlas let enthusiasts explore different eras; future lines and stations are not represented as existing passenger services. On this day brings railway history to Home. Some advanced tools and railway themes are available through Explorer access.
 
 ## ✨ More than spotting
 
@@ -65,7 +90,8 @@ Switch between **2D and 3D views**, search for stations, open station informatio
 | 🚌 **Bus information** | Explore bus arrival information available in the public app. |
 | 💬 **Ask MRT Spotter** | Ask questions about Singapore rail using built-in app information; AI-assisted answers depend on configuration. |
 | 🔔 **Useful reminders** | Android trip reminders, saved-line disruption notifications and in-app update checking. |
-| 📶 **Resilient offline experience** | Continue using packaged timetables and previously cached map resources when network connectivity is limited. Some live features still require an internet connection. |
+| 📶 **Resilient offline experience** | Continue using packaged timetables and cached resources, with offline community submission handling. Live features still require connectivity. |
+| 🏠 **Personalised Home** | Search the tool directory, save favourites and learn the app through the Quick Guide. |
 
 ## 📲 Try it now
 
@@ -75,6 +101,8 @@ Switch between **2D and 3D views**, search for stations, open station informatio
 | Open the APK on your Android phone to install. Future public releases can be checked from inside the app. | No install is needed. You can also add the website to your home screen on supported browsers. |
 | Includes phone-specific functions such as widgets, notifications and trip reminders. | Shares the core public map, timetable, spotting and planning experience; phone-only features are omitted. |
 
+**Google Play:** Play Store publication is being prepared. The signed APK and web app above remain the current official distribution channels for MRT Spotter; there is no Play Store listing yet.
+
 **What's new:** every version's changes are on the [latest release](https://github.com/dannyiswandyy/Mrt-app/releases/tag/latest), and in the app and website under Settings → What's new. The app also shows them once after each update.
 
 > [!NOTE]
@@ -82,7 +110,7 @@ Switch between **2D and 3D views**, search for stations, open station informatio
 
 ## 🧠 Where do the train timings come from?
 
-MRT Spotter uses **LTA's GTFS train timetable** when a suitable packed timetable is available. If that data cannot be used, the app can fall back to estimates informed by known train duty rosters and operating patterns.
+MRT Spotter uses **LTA's GTFS train timetable**, with GTFS-RT timing corrections where matched and available. The engine uses published stop timings and movement estimates; if suitable timetable data is unavailable, it falls back to estimated operating patterns. These predictions are not direct signalling telemetry or continuously measured train locations.
 
 - **Scheduled slot / run number ≠ physical fleet or trainset ID.** The slot represents a duty in the timetable, not confirmation of which trainset is operating it.
 - A train arrow or arrival estimate may be **timetable-derived or inferred**, rather than a continuously measured live GPS position.
@@ -124,6 +152,18 @@ MRT Spotter draws upon or references the following sources where relevant and av
 Photographs, logos, fonts, geographic data and other third-party assets remain subject to the rights and conditions of their respective owners. Their presence in the project does not grant redistribution or commercial-use permission.
 
 </details>
+
+## 📅 Our journey
+
+| Date | Milestone |
+|:---|:---|
+| 5 November 2026 | Original MRT Train Tracker created, with its animated vertical Line Board. |
+| 12 November 2026 | Web app introduced. |
+| 19 November 2026 | Renamed MRT Spotter. |
+| 6 December 2026 | Community Spotting History and major timetable improvements released. |
+| 10 December 2026 | Major public interface, timetable and railway-history update. |
+
+MRT Spotter continues to evolve as an independent Singapore rail enthusiast project.
 
 ## 💬 Feedback & community
 
