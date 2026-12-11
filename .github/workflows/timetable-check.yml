@@ -17,20 +17,26 @@ jobs:
           import json,re,pathlib,subprocess
           files=subprocess.check_output(["git","ls-files"],text=True).splitlines()
           assert not any(p.startswith("web/") or p.startswith("signing/") or p.endswith((".jks",".keystore",".apk",".map")) for p in files), "Private app source, signing material or debug artifacts must not be committed publicly"
-          assert not any(p.startswith(("public/assets/aistudio/","android/","tests/","play-release/","web-release/")) or p.lower().endswith((".html",".htm",".java",".kt",".rs",".aab",".zip",".bundle",".p12",".pem",".key")) for p in files), "Unexpected application source, archive or signing material in distribution repository"
+          allowed_html={"google3dac937d165ad6b0.html","migration/index.html"}
+          assert not any(p.startswith(("public/assets/aistudio/","android/","tests/","play-release/","web-release/")) or (p.lower().endswith((".html",".htm",".java",".kt",".rs",".aab",".zip",".bundle",".p12",".pem",".key")) and p not in allowed_html) for p in files), "Unexpected application source, archive or signing material in distribution repository"
+          assert {p for p in files if p.startswith("migration/")}=={"migration/index.html","migration/transfer.js"}, "Unexpected migration helper file"
+          assert pathlib.Path("google3dac937d165ad6b0.html").read_bytes()==b"google-site-verification: google3dac937d165ad6b0.html", "Unexpected Google verification contents"
           assert {p for p in files if p.startswith("data/")} <= {"data/osm-buildings.json"}, "Timetable snapshots belong in private build storage, not public Git source"
           assert not any(pathlib.PurePosixPath(p).name.lower() in {"agency.txt","calendar.txt","calendar_dates.txt","feed_info.txt","routes.txt","stop_times.txt","stops.txt","trips.txt","timetable.json","lta-timetable.json"} for p in files), "Raw or processed timetable files must not be committed to the public distribution repository"
-          allowed_js={"server.js","worker/worker.js","worker/test/mock-test.mjs"}
-          assert {p for p in files if p.endswith((".js",".mjs",".ts",".tsx"))} <= allowed_js, "Unexpected application JavaScript source"
+          allowed_js={"server.js","worker/worker.js","worker/test/mock-test.mjs","migration/transfer.js","tools/web-migration.test.cjs"}
+          assert {p for p in files if p.lower().endswith((".js",".mjs",".cjs",".ts",".tsx"))} <= allowed_js, "Unexpected application JavaScript source"
           p=json.loads(pathlib.Path("release/production-request.json").read_text())
           assert p["schema"]==1 and re.fullmatch(r"[0-9]+",p["source_run"]) and re.fullmatch(r"[0-9a-f]{40}",p["source_sha"])
           assert p["release_notes"].strip()
           assert pathlib.Path("tools/render_production_release_notes.py").is_file()
-          assert {p for p in files if p.startswith("tools/")}=={"tools/render_production_release_notes.py","tools/verify_distribution_assets.py"}, "Legacy private build tools must not be published"
+          assert {p for p in files if p.startswith("tools/")}=={"tools/render_production_release_notes.py","tools/verify_distribution_assets.py","tools/web-migration.test.cjs"}, "Legacy private build tools must not be published"
           PY
 
       - name: Test distribution archive security guard
-        run: python3 tools/verify_distribution_assets.py --self-test
+        run: python3 tools/verify_distribution_assets.py --self-test migration
+
+      - name: Test approved browser migration helper
+        run: node --test tools/web-migration.test.cjs
 
       - name: Verify current production release against the new guard
         if: github.event_name == 'push'
