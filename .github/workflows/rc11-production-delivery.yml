@@ -97,6 +97,15 @@ jobs:
           set -euo pipefail
           install -m 0644 google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
           cmp google3dac937d165ad6b0.html _site/google3dac937d165ad6b0.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test and install browser migration helper
+        run: |
+          set -euo pipefail
+          node --test tools/web-migration.test.cjs
+          mkdir -p _site/migration
+          install -m 0644 migration/index.html migration/transfer.js _site/migration/
       - name: Verify final website distribution
         run: python3 tools/verify_distribution_assets.py _site
       - uses: actions/configure-pages@v5
